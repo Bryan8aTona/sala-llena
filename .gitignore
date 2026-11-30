@@ -1,0 +1,23 @@
+# Secretos y configuración local
+.env
+.env.local
+.env.*.local
+.env.production
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Dependencias y builds
+node_modules/
+dist/
+build/
+coverage/
+.venv/
+__pycache__/
+*.pyc
+target/
+.gradle/
+
+# Editor y sistema
+.idea/
+.DS_Store
+Thumbs.db

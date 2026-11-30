@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Corre todas las compuertas del proyecto con un solo comando.
+# Lo usan el agente, el hook de cierre, la CI y el humano: un solo criterio de "verde".
+#
+# Cada entrada de GATES es "nombre|comando". /arranque 3 las llena según el stack.
+# Ejemplo:
+#   GATES=(
+#     "formato|npx prettier --check ."
+#     "lint|npx eslint ."
+#     "tipos|npx tsc --noEmit"
+#     "pruebas|npx vitest run"
+#     "build|npm run build"
+#   )
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 1
+
+GATES=(
+)
+
+if [ "${#GATES[@]}" -eq 0 ]; then
+  echo "scripts/check: todavía no hay compuertas configuradas (se configuran en /arranque 3)."
+  exit 0
+fi
+
+fallas=0
+for gate in "${GATES[@]}"; do
+  nombre="${gate%%|*}"
+  comando="${gate#*|}"
+  echo "==> ${nombre}: ${comando}"
+  if bash -c "$comando"; then
+    echo "[ok] ${nombre}"
+  else
+    echo "[FALLA] ${nombre}"
+    fallas=$((fallas + 1))
+  fi
+done
+
+if [ "$fallas" -gt 0 ]; then
+  echo "scripts/check: ${fallas} compuerta(s) en rojo."
+  exit 1
+fi
+echo "scripts/check: todo en verde."
+exit 0
