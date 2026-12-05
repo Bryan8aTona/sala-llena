@@ -136,4 +136,5 @@ Declarados, todavía sin evidencia de uso:
 - Pagos con un monto distinto al del apartado (parciales o de más).
 - Cambio de lugar en un apartado ya hecho.
 - Recuperación de contraseña de una cuenta organizadora sin envío de correos.
-- Proveedor concreto de hosting (se verifica precio y límites vigentes en el diseño).
+
+Resuelta en el diseño: el proveedor de hosting es Render para la aplicación y Neon para la base (`docs/decisiones/0010-hosting-render-y-neon.md`).

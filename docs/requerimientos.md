@@ -211,4 +211,5 @@ Fuente: `docs/brief.md`. Las horas se guardan en UTC y se muestran en hora de la
 - Cambio de lugar en un apartado ya hecho.
 - Recuperación de contraseña de una cuenta organizadora sin envío de correos.
 - Protección contra apartados masivos con teléfonos inventados (por ejemplo, límite por conexión): RN-17 y RN-18 no la cubren porque el teléfono no se verifica.
-- Proveedor concreto de hosting (se verifica precio y límites vigentes en el diseño).
+
+Resuelta en el diseño: el proveedor de hosting es Render para la aplicación y Neon para la base (`docs/decisiones/0010-hosting-render-y-neon.md`).
