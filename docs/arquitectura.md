@@ -1,23 +1,179 @@
 # Arquitectura
 
-<!-- Lo escribe /arranque 2 tras aprobar el plan. -->
+Fuente: `docs/brief.md` y `docs/requerimientos.md`. Cada decisión tiene su porqué en `docs/decisiones/`.
 
 ## Vista general
 
+Un monolito Django con una SPA React servida desde el mismo origen y en un solo contenedor ([ADR 0001](decisiones/0001-monolito-django-con-spa-en-el-mismo-origen.md)). La base es PostgreSQL 17 en Neon y la aplicación corre en Render ([ADR 0010](decisiones/0010-hosting-render-y-neon.md)).
+
 ```mermaid
 flowchart LR
-  UI[Interfaz] --> Dominio[Lógica de negocio]
-  Dominio --> Datos[Acceso a datos]
+  Nav["Navegador (teléfono o computadora)"] -->|HTTPS| Web
+  subgraph Render["Render: un contenedor Docker"]
+    Web["Django + WhiteNoise"]
+    SPA["SPA React (archivos estáticos)"]
+    API["api/ (DRF)"]
+    App["aplicacion/ (casos de uso)"]
+    Dom["dominio/ (Python puro)"]
+    Dat["datos/ (modelos y consultas)"]
+    Web --> SPA
+    Web -->|/api/| API
+    API --> App
+    App --> Dom
+    App --> Dat
+    Dat --> Dom
+  end
+  Dat -->|SQL| DB[("Neon: PostgreSQL 17")]
 ```
 
+En local, `docker compose` levanta PostgreSQL 17, Django y el servidor de desarrollo de Vite, que reenvía `/api` a Django.
+
 ## Capas y módulos
-- [Qué vive en cada capa; la lógica de negocio no depende de la interfaz ni de los datos]
+
+El backend es un solo app Django (`backend/sala_llena/`) dividido en capas ([ADR 0002](decisiones/0002-capas-con-dominio-puro.md)). Una capa solo importa las que su fila permite.
+
+| Capa | Carpeta | Contiene | Puede importar |
+| --- | --- | --- | --- |
+| Dominio | `dominio/` | Reglas de negocio en Python puro: máquina de estados del apartado; cálculo de vencimientos (RN-20, RN-21, RN-23); normalización de teléfono (RN-16), de etiquetas (RN-9) y de texto para búsqueda (RN-29); generación de referencia y slug (RN-19); apertura de apartados (RN-4, RN-5); límites por teléfono (RN-17, RN-18); resumen y punto de equilibrio (RN-27); validación de cuadrícula y cupo (RN-9, RN-10, RN-11) | Solo la biblioteca estándar (`decimal`, `datetime`, `dataclasses`, `enum`, `unicodedata`, `secrets`) |
+| Casos de uso | `aplicacion/` | Una función por acción (`apartar`, `avisar`, `cancelar`, `confirmar_pago`, `reactivar`, `registrar_venta`, `anular_venta`, `registrar_llegada`, `duplicar_evento`…) y las consultas que necesita la API. Abre la transacción, bloquea el evento, vence lo que corresponda, llama al dominio, persiste y escribe el historial. Siempre recibe la `cuenta` o un token público | `dominio`, `datos` |
+| Datos | `datos/` | Modelos Django, migraciones, consultas con alcance de cuenta (`de_cuenta(cuenta)`) y consultas agregadas del resumen y del mapa | `dominio` (solo tipos y enums) |
+| API | `api/` | Serializers, vistas y URLs de DRF, delgados: validan la forma de la petición, llaman al caso de uso y traducen los errores de dominio a HTTP | `aplicacion` |
+| Configuración | `backend/config/` | Settings (`base`, `local`, `pruebas`, `produccion`), URLs raíz y WSGI | — |
+
+- Una prueba recorre `dominio/` con `ast` y falla si importa `django`, `rest_framework` u otra capa del proyecto.
+- El frontend no contiene reglas de negocio: el servidor decide todo, y la interfaz muestra y formatea.
+- Aislamiento entre cuentas: toda consulta de administración pasa por `de_cuenta(cuenta)`, y una prueba paramétrica recorre todas las rutas de administración con la sesión de otra cuenta ([ADR 0008](decisiones/0008-aislamiento-por-cuenta-en-las-consultas.md)).
+- Vencimientos sin procesos en segundo plano ([ADR 0003](decisiones/0003-vencimiento-perezoso.md)) y concurrencia resuelta con un bloqueo por evento ([ADR 0004](decisiones/0004-concurrencia-con-bloqueo-por-evento.md)).
+
+### Frontend (`frontend/src/`)
+
+| Carpeta | Contiene |
+| --- | --- |
+| `paginas/publico/` | Página del evento, apartar y «mi apartado» (enlace privado) |
+| `paginas/admin/` | Inicio de sesión, eventos, lugares, apartados, ventas, gastos, datos de cobro y resumen |
+| `paginas/entrada/` | Búsqueda y registro de llegadas |
+| `componentes/` | Cuadrícula de lugares, confirmación de acciones destructivas (RNF-11), campos de monto y fecha |
+| `api/` | Tipos generados del esquema OpenAPI y cliente tipado ([ADR 0011](decisiones/0011-contrato-openapi-y-tipos-generados.md)) |
+| `lib/formato.ts` | Montos como `$1,234.00` (RNF-8) y fechas en `America/Mexico_City` (RNF-9) |
+
+Bibliotecas: [ADR 0012](decisiones/0012-bibliotecas-del-frontend.md).
 
 ## Flujo de datos
-- [Cómo viaja un dato desde la interfaz hasta la persistencia y de regreso]
+
+### Apartar (el caso crítico)
+
+1. La SPA envía `POST /api/publico/eventos/{slug}/apartados/` con lugares o cantidad, nombre, teléfono y nota.
+2. La vista valida la forma y llama a `aplicacion.apartar()`.
+3. `apartar()` abre `transaction.atomic` y bloquea la fila del evento con `select_for_update`.
+4. `vencer_pendientes(evento, ahora)` marca como `vencido` todo apartado sin pagar con `vence_en` ≤ ahora, desactiva sus asignaciones y escribe el historial con actor «sistema» y la hora del vencimiento.
+5. El dominio valida apertura (RN-4, RN-5), máximo (RN-15), teléfono (RN-16), un apartado sin pagar por teléfono (RN-17), intentos (RN-18) y lugares libres (RN-14), y calcula `vence_en` (RN-20).
+6. Se insertan el apartado y sus asignaciones con el precio vigente. El índice único parcial de asignaciones activas es la última defensa contra un lugar asignado dos veces.
+7. Se escribe el historial y se confirma la transacción.
+8. Responde 201 con la referencia, el enlace privado, el total y los datos de cobro copiados.
+
+### Lecturas
+
+El mapa de lugares, el resumen y la búsqueda calculan el estado efectivo al instante: un apartado `pendiente` o `avisado` con `vence_en` ≤ ahora cuenta como vencido aunque nadie lo haya materializado (RN-20, RN-27). Cada lectura usa un número fijo de consultas, sin importar cuántos lugares o apartados haya (RNF-7).
+
+### Rutas
+
+| Grupo | Rutas |
+| --- | --- |
+| Público | `GET /api/publico/eventos/{slug}/` · `POST /api/publico/eventos/{slug}/apartados/` · `GET /api/publico/apartados/{token}/` · `POST /api/publico/apartados/{token}/aviso/` · `POST /api/publico/apartados/{token}/cancelar/` |
+| Sesión | `POST/DELETE /api/admin/sesion/` · `GET /api/admin/sesion/` (cuenta actual) |
+| Administración | `datos-cobro/` · `eventos/` (CRUD y acciones `publicar`, `pausar`, `reanudar`, `cerrar`, `duplicar`) · `eventos/{id}/lugares/` · `eventos/{id}/apartados/` (búsqueda y acciones `confirmar`, `cancelar`, `reactivar`) · `eventos/{id}/ventas/` (registrar y `anular`) · `eventos/{id}/gastos/` · `eventos/{id}/resumen/` · `eventos/{id}/entrada/?q=` · `asignaciones/{id}/llegada/` (POST registra, DELETE deshace) · `eventos/{id}/lista-entrada.csv` · `eventos/{id}/historial/` |
+| Comando | `python manage.py crear_cuenta` (RN-2) |
+
+Todas las rutas de administración van bajo `/api/admin/`. El CSV se entrega en UTF-8 con BOM para que Excel muestre bien acentos y «ñ» (RN-30). La página pública de un evento en borrador responde «no disponible» (RN-4) y nunca incluye nombres, teléfonos, notas, referencias ni datos de cobro (RNF-6).
+
+## Entornos y guardia de pruebas
+
+| Entorno | Base | Settings | Credenciales |
+| --- | --- | --- | --- |
+| Local | PostgreSQL 17 en `docker compose` (host `db` o `localhost`) | `config.settings.local` | `.env` local, nunca en el repositorio |
+| Pruebas (local y CI) | Base `test_…` en el mismo PostgreSQL local o en el servicio de la CI | `config.settings.pruebas` | Fijas y sin valor fuera de la prueba |
+| Producción | Neon | `config.settings.produccion` | Solo en las variables de entorno de Render |
+
+Guardia (RNF-1): un `conftest.py` en la raíz del backend aborta la sesión de pytest, antes de crear la base, si:
+
+- `DJANGO_SETTINGS_MODULE` no es `config.settings.pruebas`;
+- el host de la base no está en {`localhost`, `127.0.0.1`, `db`};
+- o el nombre de la base no empieza con `test_`.
+
+La guardia tiene su propia prueba. Se implementa en la fase 3.
+
+## Despliegue
+
+Una imagen Docker de varias etapas: Node 24 construye la SPA y la imagen final de Python 3.13 la copia en los estáticos de Django, que sirve WhiteNoise detrás de gunicorn. Desplegar y migrar producción lo hace solo el dueño del repositorio, a mano y tras un respaldo (`docs/brief.md`, «Acciones irreversibles»). El procedimiento de respaldo está en la [ADR 0010](decisiones/0010-hosting-render-y-neon.md).
+
+## Dependencias
+
+Se instalan en la fase 3. El formateador, el lint y el gestor de paquetes también se eligen ahí.
+
+### Backend
+
+| Dependencia | Para qué | Decisión |
+| --- | --- | --- |
+| `django` 5.2 LTS | Framework web, ORM, migraciones, sesiones y CSRF | Brief |
+| `djangorestframework` | API JSON: serializers, vistas, permisos y throttling | Brief, [ADR 0007](decisiones/0007-sesion-de-django-y-cuenta-propia.md) |
+| `drf-spectacular` | Genera el esquema OpenAPI del que salen los tipos del frontend | [ADR 0011](decisiones/0011-contrato-openapi-y-tipos-generados.md) |
+| `psycopg` 3 | Controlador de PostgreSQL recomendado por Django 5.2 | — |
+| `gunicorn` | Servidor WSGI de producción (el servidor de desarrollo de Django no es para producción) | [ADR 0001](decisiones/0001-monolito-django-con-spa-en-el-mismo-origen.md) |
+| `whitenoise` | Sirve la SPA y los estáticos desde Django sin otro servidor | [ADR 0001](decisiones/0001-monolito-django-con-spa-en-el-mismo-origen.md) |
+| `dj-database-url` | Lee la `DATABASE_URL` que da el hosting en lugar de varias variables sueltas | [ADR 0010](decisiones/0010-hosting-render-y-neon.md) |
+| `pytest`, `pytest-django` (desarrollo) | Pruebas con fixtures y base de pruebas de Django | Brief |
+| `mypy` (desarrollo) | Revisión de tipos | Brief |
+| `django-stubs`, `djangorestframework-stubs` (desarrollo) | Que mypy entienda los modelos, querysets y vistas de Django y DRF | Brief |
+
+### Frontend
+
+| Dependencia | Para qué | Decisión |
+| --- | --- | --- |
+| `react`, `react-dom` | Interfaz | Brief |
+| `react-router` | Rutas de la SPA (público, administración, entrada) | [ADR 0012](decisiones/0012-bibliotecas-del-frontend.md) |
+| `@tanstack/react-query` | Caché, recarga y estados de carga y error de los datos del servidor | [ADR 0012](decisiones/0012-bibliotecas-del-frontend.md) |
+| `openapi-fetch` | Cliente HTTP tipado con los tipos generados | [ADR 0011](decisiones/0011-contrato-openapi-y-tipos-generados.md) |
+| `openapi-typescript` (desarrollo) | Genera los tipos TypeScript desde el esquema OpenAPI | [ADR 0011](decisiones/0011-contrato-openapi-y-tipos-generados.md) |
+| `vitest` (desarrollo) | Pruebas del frontend con la misma configuración de Vite | Brief |
+| `@testing-library/react` (desarrollo) | Probar componentes como los usa la persona: por texto y rol, no por detalles internos | — |
 
 ## Carpetas
-- [Estructura del código y qué va en cada carpeta]
+
+```
+backend/
+├── config/               # settings por entorno, urls raíz, wsgi
+├── sala_llena/
+│   ├── dominio/          # reglas de negocio en Python puro
+│   ├── aplicacion/       # casos de uso: transacción, bloqueo, historial
+│   ├── datos/            # modelos, migraciones, consultas
+│   ├── api/              # serializers, vistas y urls de DRF
+│   └── management/commands/crear_cuenta.py
+├── tests/                # espejo de las capas: dominio/, aplicacion/, api/
+└── conftest.py           # guardia de entorno (RNF-1)
+frontend/
+├── src/
+│   ├── paginas/{publico,admin,entrada}/
+│   ├── componentes/
+│   ├── api/              # tipos generados y cliente
+│   └── lib/
+└── vite.config.ts
+Dockerfile                # imagen de producción de varias etapas
+docker-compose.yml        # desarrollo local
+```
 
 ## Decisiones
-- Ver `docs/decisiones/`.
+
+| ADR | Decisión |
+| --- | --- |
+| [0001](decisiones/0001-monolito-django-con-spa-en-el-mismo-origen.md) | Monolito Django con SPA React en el mismo origen y un contenedor |
+| [0002](decisiones/0002-capas-con-dominio-puro.md) | Capas con dominio puro verificadas por una prueba de imports |
+| [0003](decisiones/0003-vencimiento-perezoso.md) | Vencimiento perezoso, sin procesos en segundo plano |
+| [0004](decisiones/0004-concurrencia-con-bloqueo-por-evento.md) | Bloqueo por evento e índice único de asignaciones activas |
+| [0005](decisiones/0005-lugares-como-filas-en-ambas-modalidades.md) | Lugares como filas también en entrada general |
+| [0006](decisiones/0006-apartados-y-ventas-en-una-entidad.md) | Apartados y ventas manuales en una sola entidad |
+| [0007](decisiones/0007-sesion-de-django-y-cuenta-propia.md) | Sesión de Django con CSRF y modelo de cuenta propio |
+| [0008](decisiones/0008-aislamiento-por-cuenta-en-las-consultas.md) | Aislamiento por cuenta en las consultas y prueba por ruta |
+| [0009](decisiones/0009-historial-de-solo-agregar.md) | Historial en una tabla de solo agregar |
+| [0010](decisiones/0010-hosting-render-y-neon.md) | Hosting en Render y Neon |
+| [0011](decisiones/0011-contrato-openapi-y-tipos-generados.md) | Contrato OpenAPI y tipos TypeScript generados |
+| [0012](decisiones/0012-bibliotecas-del-frontend.md) | React Router, TanStack Query y CSS Modules |
