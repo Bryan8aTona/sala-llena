@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Contrato entre backend y frontend (ADR 0011): esquema OpenAPI y tipos TypeScript generados.
+#   bash scripts/contrato              regenera los archivos versionados
+#   bash scripts/contrato --verificar  falla si no coinciden con lo que genera el código
+set -euo pipefail
+cd "$(dirname "$0")/.." || exit 1
+
+ESQUEMA=frontend/src/api/openapi.yaml
+TIPOS=frontend/src/api/esquema.d.ts
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+(cd backend && DJANGO_SETTINGS_MODULE=config.settings.pruebas \
+  uv run --quiet python manage.py spectacular --validate --fail-on-warn --file "$tmp/openapi.yaml")
+(cd frontend && npx --no-install openapi-typescript "$tmp/openapi.yaml" -o "$tmp/esquema.d.ts" > /dev/null)
+
+if [ "${1:-}" = "--verificar" ]; then
+  difiere=0
+  for par in "openapi.yaml:$ESQUEMA" "esquema.d.ts:$TIPOS"; do
+    generado="$tmp/${par%%:*}"
+    versionado="${par#*:}"
+    if ! diff -q --strip-trailing-cr "$generado" "$versionado" > /dev/null 2>&1; then
+      echo "Desactualizado: $versionado" >&2
+      difiere=1
+    fi
+  done
+  if [ "$difiere" -ne 0 ]; then
+    echo "Corre 'bash scripts/contrato' y versiona los archivos generados." >&2
+    exit 1
+  fi
+  echo "Contrato al día."
+else
+  mkdir -p "$(dirname "$ESQUEMA")"
+  cp "$tmp/openapi.yaml" "$ESQUEMA"
+  cp "$tmp/esquema.d.ts" "$TIPOS"
+  echo "Generados $ESQUEMA y $TIPOS."
+fi

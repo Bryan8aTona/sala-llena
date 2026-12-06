@@ -11,6 +11,7 @@ node_modules/
 dist/
 build/
 coverage/
+staticfiles/
 .venv/
 __pycache__/
 *.pyc

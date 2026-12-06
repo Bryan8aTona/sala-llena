@@ -1,0 +1,60 @@
+# Desarrollo local: PostgreSQL 17, Django y el servidor de Vite (docs/arquitectura.md).
+# Solo la base:  docker compose up -d --wait db
+# Todo:          docker compose up
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: sala_llena
+      POSTGRES_PASSWORD: sala_llena
+      POSTGRES_DB: sala_llena
+    ports:
+      - "5432:5432"
+    volumes:
+      - datos-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sala_llena -d sala_llena"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  web:
+    image: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
+    working_dir: /app/backend
+    command: sh -c "uv sync --frozen && uv run python manage.py migrate && uv run python manage.py runserver 0.0.0.0:8000"
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.local
+      DATABASE_URL: postgres://sala_llena:sala_llena@db:5432/sala_llena
+      DATABASE_URL_PRUEBAS: postgres://sala_llena:sala_llena@db:5432/test_sala_llena
+      # El entorno virtual vive en un volumen para no chocar con el .venv de Windows.
+      UV_PROJECT_ENVIRONMENT: /venv
+      UV_LINK_MODE: copy
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app/backend
+      - venv:/venv
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    image: node:24-slim
+    working_dir: /app/frontend
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0"
+    environment:
+      API_URL: http://web:8000
+      # Los cambios en carpetas montadas desde Windows no generan eventos; Vite debe sondear.
+      VITE_POLLING: "true"
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app/frontend
+      - node_modules:/app/frontend/node_modules
+    depends_on:
+      - web
+
+volumes:
+  datos-db:
+  venv:
+  node_modules:
