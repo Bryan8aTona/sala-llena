@@ -6,14 +6,46 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   check:
     name: check
     runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_USER: sala_llena
+          POSTGRES_PASSWORD: sala_llena
+          POSTGRES_DB: sala_llena
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sala_llena -d sala_llena"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      DATABASE_URL_PRUEBAS: postgres://sala_llena:sala_llena@localhost:5432/test_sala_llena
     steps:
       - uses: actions/checkout@v5
-      # /arranque 3 agrega aquí la preparación del stack, por ejemplo:
-      # - uses: actions/setup-node@v4
-      #   with: { node-version: 22, cache: npm }
-      # - run: npm ci
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Instalar dependencias
+        run: |
+          (cd backend && uv sync --frozen)
+          (cd frontend && npm ci --no-audit --no-fund)
+
       - run: bash scripts/check

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Deja lista la base de pruebas local (PostgreSQL de docker compose) antes de pytest.
+# No hace nada en la CI, donde la base es un servicio del job, ni si ya definiste
+# DATABASE_URL_PRUEBAS por tu cuenta.
+set -euo pipefail
+cd "$(dirname "$0")/.." || exit 1
+
+if [ -n "${CI:-}" ] || [ -n "${DATABASE_URL_PRUEBAS:-}" ]; then
+  exit 0
+fi
+if ! docker info > /dev/null 2>&1; then
+  echo "Docker no está corriendo: abre Docker Desktop y vuelve a intentarlo." >&2
+  exit 1
+fi
+docker compose up -d --wait db > /dev/null 2>&1

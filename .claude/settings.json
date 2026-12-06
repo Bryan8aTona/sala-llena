@@ -24,11 +24,6 @@
       "Bash(gh pr checks *)",
       "Bash(gh pr diff *)"
     ],
-    "ask": [
-      "Bash(rm -rf *)",
-      "Bash(git reset --hard *)",
-      "Bash(git clean *)"
-    ],
     "deny": [
       "Read(./.env)",
       "Read(./.env.local)",
@@ -39,7 +34,19 @@
       "Bash(git push * main)",
       "Bash(git push * master)",
       "Bash(gh pr merge *)",
-      "Bash(gh repo delete *)"
+      "Bash(gh repo delete *)",
+      "Bash(render deploys *)",
+      "Bash(render deploy *)",
+      "Bash(curl *api.render.com/deploy/*)"
+    ],
+    "ask": [
+      "Bash(rm -rf *)",
+      "Bash(git reset --hard *)",
+      "Bash(git clean *)",
+      "Bash(docker compose down -v*)",
+      "Bash(docker compose down --volumes*)",
+      "Bash(docker volume rm *)",
+      "Bash(docker volume prune*)"
     ]
   },
   "hooks": {
@@ -49,8 +56,20 @@
         "hooks": [
           {
             "type": "command",
-            "if": "Bash(git push *)",
-            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/proteger-git.sh\""
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/proteger-git.sh\"",
+            "if": "Bash(git push *)"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/formatear.sh\"",
+            "timeout": 60
           }
         ]
       }
@@ -66,5 +85,9 @@
         ]
       }
     ]
+  },
+  "enabledPlugins": {
+    "frontend-design@claude-plugins-official": true,
+    "security-guidance@claude-plugins-official": true
   }
 }
