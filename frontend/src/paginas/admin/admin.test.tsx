@@ -200,14 +200,18 @@ test("cerrar sesión con 401 (la sesión ya no existía) también regresa a entr
 });
 
 // Sin redirecciones abiertas: solo se vuelve a rutas internas de administración.
-test.each(["https://otro.sitio/", "//otro.sitio", "/admin/entrar", "/cualquier-cosa", 42])(
-  "con sesión, el destino %s no se respeta y cae en /admin",
-  async (desde) => {
-    servidorFalso({ "GET /api/admin/sesion/": { status: 200, cuerpo: ANA } });
-    abrir({ pathname: "/admin/entrar", state: { desde } });
-    expect(await screen.findByRole("heading", { name: "Tus eventos" })).toBeDefined();
-  },
-);
+test.each([
+  "https://otro.sitio/",
+  "//otro.sitio",
+  "/admin/entrar",
+  "/adminx",
+  "/cualquier-cosa",
+  42,
+])("con sesión, el destino %s no se respeta y cae en /admin", async (desde) => {
+  servidorFalso({ "GET /api/admin/sesion/": { status: 200, cuerpo: ANA } });
+  abrir({ pathname: "/admin/entrar", state: { desde } });
+  expect(await screen.findByRole("heading", { name: "Tus eventos" })).toBeDefined();
+});
 
 // Con `staleTime` infinito, este 401 es la única vía para que una sesión caducada lleve a entrar.
 test("un 401 en otra ruta de administración expira la sesión y lleva a entrar", async () => {

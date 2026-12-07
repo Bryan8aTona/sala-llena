@@ -6,7 +6,8 @@ import estilos from "./Entrar.module.css";
 /** Solo se vuelve a rutas internas de administración (sin redirecciones abiertas). */
 function destinoSeguro(desde: unknown): string {
   const ruta = typeof desde === "string" ? desde : "";
-  const interna = ruta.startsWith("/admin") && !ruta.startsWith("/admin/entrar");
+  const esAdmin = ruta === "/admin" || ruta.startsWith("/admin/");
+  const interna = esAdmin && ruta !== "/admin/entrar";
   return interna ? ruta : "/admin";
 }
 

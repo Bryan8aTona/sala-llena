@@ -14,7 +14,8 @@ export function RutaProtegida() {
       </p>
     );
   }
-  if (sesion.isError) {
+  // Si un refetch falla pero ya hay cuenta, se conserva la pantalla en la que estaba la persona.
+  if (sesion.isError && sesion.data === undefined) {
     return (
       <div className={estilos.estado}>
         <p role="alert">{sesion.error.message}</p>
