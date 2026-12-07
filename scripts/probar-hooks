@@ -418,6 +418,39 @@ comprueba "con el hook de origin/main no avisa" 0 "$(grep -c 'no es el de origin
 echo '# cambio de esta rama' >> "$clon/.githooks/pre-push"
 activar > /dev/null
 explica "avisa al instalar un hook distinto al de origin/main" "no es el de origin/main"
+explica "dirige el remedio al dueño" "aviso para el dueño"
+explica "y dice que el agente no cambia de rama" "El agente no cambia de rama"
+
+# Un pre-push ajeno no se sobrescribe: correr el check no lo arregla y el aviso lo dice.
+nuevo "$tmp/sin-activar"
+(cd "$clon" && git add -f .githooks/pre-push && git commit -q -m hook && git update-ref refs/remotes/origin/main HEAD) > /dev/null 2>&1
+otro_hook "$clon/.git/hooks/pre-push" 'exit 0'
+comprueba "--avisar con un pre-push ajeno no falla" 0 "$(activar --avisar)" "$(cat "$tmp/salida")"
+explica "y dice que no es el del proyecto" "no es el de este proyecto"
+explica "y pide integrar lo que sirva y quitarlo antes del check" "integrar en .githooks/pre-push lo que deba conservarse y quitar .git/hooks/pre-push antes de correr 'bash scripts/check'"
+explica "y dice que el agente no lo toca" "El agente no lo quita ni lo modifica"
+comprueba "y no propone cambiar de rama" 0 "$(grep -c 'git switch' "$tmp/salida")" "$(cat "$tmp/salida")"
+comprueba "y no lo toca" distinto "$(instalado)"
+# Sin permiso de ejecución sigue siendo ajeno: no es un hook que falte.
+chmod -x "$clon/.git/hooks/pre-push"
+activar --avisar > /dev/null
+explica "un pre-push ajeno sin permiso de ejecución da el mismo aviso" "no es el de este proyecto"
+# El error del check da el mismo remedio, y seguirlo funciona.
+comprueba "el check falla con el pre-push ajeno" 1 "$(activar)"
+explica "con el remedio para el dueño" "quita .git/hooks/pre-push y vuelve a correr 'bash scripts/check'"
+explica "y sin que el agente lo toque" "El agente no lo quita ni lo modifica"
+echo '# integrado del hook anterior' >> "$clon/.githooks/pre-push"
+rm "$clon/.git/hooks/pre-push"
+comprueba "integrado y quitado, el check instala" 0 "$(activar)" "$(cat "$tmp/salida")"
+comprueba "y la copia es la versionada" igual "$(instalado)"
+
+# Una copia igual a la versionada no es ajena, aunque el hook haya perdido la marca.
+nuevo "$tmp/sin-activar"
+grep -v '^# hook-versionado: pre-push$' "$raiz/.githooks/pre-push" > "$clon/.githooks/pre-push"
+(cd "$clon" && git add -f .githooks/pre-push && git commit -q -m hook && git update-ref refs/remotes/origin/main HEAD) > /dev/null 2>&1
+activar > /dev/null
+activar --avisar > /dev/null
+comprueba "copia igual sin la marca: no avisa" "" "$(cat "$tmp/salida")"
 
 # Un proyecto dentro de otro repositorio no puede quedar sin protección en silencio.
 git init -q "$tmp/mono"
@@ -527,6 +560,7 @@ prepara distinto codigo 1
 rama_con_otro_hook
 comprueba "distinto, check en rojo: bloquea" 2 "$(cerrar)" "$(todo)"
 en_error "y el aviso no se pierde en el recorte de la salida" "$distinto"
+en_error "y el remedio es para el dueño" "aviso para el dueño"
 cerrar > /dev/null
 cerrar > /dev/null
 comprueba "al cuarto bloqueo devuelve el control" 0 "$(cerrar)" "$(todo)"
@@ -535,6 +569,15 @@ en_mensaje "con el aviso junto al de check en rojo" "3 intentos.*$distinto"
 prepara distinto docs 0
 comprueba "distinto, solo docs (check omitido): cierra" 0 "$(cerrar)" "$(todo)"
 en_mensaje "y muestra el aviso" "$distinto"
+
+prepara igual docs 0
+otro_hook "$cierre/.git/hooks/pre-push" 'exit 0'
+comprueba "pre-push ajeno: cierra" 0 "$(cerrar)" "$(todo)"
+en_mensaje "y propone integrar y quitar" "no es el de este proyecto.*integrar en .*y quitar"
+prepara igual codigo 1
+otro_hook "$cierre/.git/hooks/pre-push" 'exit 0'
+comprueba "pre-push ajeno, check en rojo: bloquea" 2 "$(cerrar)" "$(todo)"
+en_error "y al agente le llega que no lo toque" "El agente no lo quita ni lo modifica"
 
 prepara igual docs 0
 git -C "$cierre" config core.hooksPath 'una "ruta"\rara'
@@ -558,7 +601,7 @@ for regla in \
   if grep -qF "\"$regla\"" "$raiz/.claude/settings.json"; then ok "deny $regla"; else falla "falta deny $regla"; fi
 done
 for regla in 'Edit(./.githooks/**)' 'Edit(./scripts/activar-hooks)' 'Edit(./scripts/check)' \
-  'Edit(./.claude/hooks/**)' 'Edit(./.claude/settings.json)'; do
+  'Edit(./scripts/probar-hooks)' 'Edit(./.claude/hooks/**)' 'Edit(./.claude/settings.json)'; do
   if sed -n '/"ask": \[/,/\]/p' "$raiz/.claude/settings.json" | grep -qF "\"$regla\""; then
     ok "ask $regla"
   else

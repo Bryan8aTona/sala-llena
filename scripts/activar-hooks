@@ -34,12 +34,18 @@ fi
 
 al_dia() { [ -x "$destino" ] && cmp -s "$origen" "$destino"; }
 
+# Hay un pre-push que no es una copia de este hook, ni siquiera una atrasada.
+ajeno() {
+  [ -e "$destino" ] && ! cmp -s "$origen" "$destino" && ! grep -q '^# hook-versionado: pre-push$' "$destino"
+}
+
 instalar() {
   al_dia && return 0
   # Solo se reemplaza una copia anterior de este mismo hook.
-  if [ -e "$destino" ] && ! grep -q '^# hook-versionado: pre-push$' "$destino"; then
+  if ajeno; then
     falla "ya hay un pre-push que no es el de este proyecto ($destino); no lo sobrescribo." \
-      "Integra lo que hace en $origen, o quítalo, y vuelve a correr 'bash scripts/check'."
+      "El dueño integra en $origen lo que deba conservarse, quita $destino y vuelve a correr 'bash scripts/check'." \
+      "El agente no lo quita ni lo modifica."
   fi
   mkdir -p "$(dirname "$destino")" && cp "$origen" "$destino" && chmod +x "$destino" ||
     falla "no pude copiar $origen a $destino."
@@ -51,6 +57,11 @@ avisar_si_difiere_de_main() {
   local en_main
   # Sin origin/main (antes del primer push) no se dice nada: instalar el hook lo impediría.
   git rev-parse --verify --quiet origin/main > /dev/null || return 0
+  # El aviso también llega al agente cuando el check falla: se dirige al dueño.
+  if ajeno; then
+    echo "activar-hooks: aviso para el dueño: el pre-push instalado ($destino) no es el de este proyecto y 'bash scripts/check' no lo sobrescribe. Hay que integrar en $origen lo que deba conservarse y quitar $destino antes de correr 'bash scripts/check'. El agente no lo quita ni lo modifica."
+    return 0
+  fi
   if [ ! -x "$destino" ]; then
     echo "activar-hooks: aviso: no hay pre-push instalado en este clon; corre 'bash scripts/check'."
     return 0
@@ -59,7 +70,7 @@ avisar_si_difiere_de_main() {
   en_main="$(git ls-tree origin/main -- "$origen" 2> /dev/null | awk '{ print $3 }')"
   [ -n "$en_main" ] || return 0
   [ "$en_main" = "$(git hash-object --no-filters "$destino")" ] ||
-    echo "activar-hooks: aviso: el pre-push instalado no es el de origin/main; para restaurarlo: git switch main && git pull && bash scripts/check"
+    echo "activar-hooks: aviso para el dueño: el pre-push instalado no es el de origin/main. Lo restaura en su terminal: git switch main && git pull && bash scripts/check. El agente no cambia de rama por este aviso."
 }
 
 case "${1:-}" in

@@ -11,7 +11,7 @@ Lo que corre la CI: resumen con cifras; la CI en verde en este PR es la prueba.
 
 Lo que la CI no corre: salida literal de terminal o capturas.
 - Pruebas manuales y E2E fuera de CI: [salida literal | no aplica]
-- /verify: [salida literal | no aplica]
+- /verify: [salida literal | no aplica: sin comportamiento observable ni interfaz | no disponible: verificado a mano <qué>, con salida literal o capturas | no corrido: terminó sin resultado; verificado a mano <qué>, con salida literal o capturas]
 - Capturas: [si hay interfaz]
 
 Revisión:
