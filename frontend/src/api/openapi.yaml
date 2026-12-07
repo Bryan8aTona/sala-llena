@@ -2,5 +2,125 @@ openapi: 3.0.3
 info:
   title: Sala llena
   version: 0.1.0
-paths: {}
-components: {}
+paths:
+  /api/admin/sesion/:
+    get:
+      operationId: api_admin_sesion_retrieve
+      summary: Cuenta de la sesión actual
+      tags:
+      - api
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CuentaSesion'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+    post:
+      operationId: api_admin_sesion_create
+      summary: Iniciar sesión
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InicioSesion'
+        required: true
+      security:
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CuentaSesion'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Credenciales incorrectas, o errores por campo si falta alguno.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+    delete:
+      operationId: api_admin_sesion_destroy
+      summary: Cerrar sesión
+      tags:
+      - api
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+components:
+  schemas:
+    CuentaSesion:
+      type: object
+      properties:
+        usuario:
+          type: string
+          readOnly: true
+        nombre:
+          type: string
+          readOnly: true
+      required:
+      - nombre
+      - usuario
+    Error:
+      type: object
+      properties:
+        detail:
+          type: string
+      required:
+      - detail
+    InicioSesion:
+      type: object
+      properties:
+        usuario:
+          type: string
+          maxLength: 150
+        contrasena:
+          type: string
+          writeOnly: true
+          maxLength: 128
+      required:
+      - contrasena
+      - usuario
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: sessionid
