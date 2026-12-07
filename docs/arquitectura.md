@@ -125,6 +125,8 @@ Guardia (RNF-1): un `conftest.py` en la raíz del backend aborta la sesión de p
 
 La guardia tiene su propia prueba. Se implementa en la fase 3.
 
+Prueba de humo del proxy (`backend/tests/test_humo_proxy.py`): levanta el servidor de Vite delante de un Django de pruebas y hace el inicio de sesión como la SPA en desarrollo, con `Origin: http://localhost:5173` y los orígenes de confianza de `config.settings.local`; un segundo caso, sin ellos, espera el 403. Corre con el resto de pytest en `bash scripts/check`, así que necesita Node y `frontend/node_modules`.
+
 ## Despliegue
 
 Una imagen Docker de varias etapas: Node 24 construye la SPA y la imagen final de Python 3.13 la copia en los estáticos de Django, que sirve WhiteNoise detrás de gunicorn. Desplegar y migrar producción lo hace solo el dueño del repositorio, a mano y tras un respaldo (`docs/brief.md`, «Acciones irreversibles»). El procedimiento de respaldo está en la [ADR 0010](decisiones/0010-hosting-render-y-neon.md).

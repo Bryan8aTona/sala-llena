@@ -14,6 +14,7 @@ Aplicación web para vender lugares de funciones privadas y otros eventos con cu
 - El dominio se prueba sin base; casos de uso y API, con `@pytest.mark.django_db` contra PostgreSQL.
 - Las pruebas nunca tocan el entorno real: `config.settings.pruebas` solo lee `DATABASE_URL_PRUEBAS`, y `backend/conftest.py` aborta pytest si los settings no son los de pruebas, si el host no es local o si la base no empieza con `test_` (RNF-1). No la desactives ni la rodees.
 - Toda ruta de administración nueva entra en la prueba de aislamiento entre cuentas (RNF-2).
+- `tests/test_humo_proxy.py` inicia sesión a través del proxy de Vite: pytest necesita Node y `frontend/node_modules`.
 
 ## Estructura
 - `backend/sala_llena/`: `api/` (DRF delgado) → `aplicacion/` (casos de uso: transacción, bloqueo del evento, vencimientos, historial) → `dominio/` (reglas en Python puro) y `datos/` (modelos y consultas).
