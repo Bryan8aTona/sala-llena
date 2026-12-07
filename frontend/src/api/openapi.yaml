@@ -49,8 +49,8 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
-          description: Credenciales incorrectas, o errores por campo si falta alguno.
+                $ref: '#/components/schemas/ErrorInicioSesion'
+          description: Credenciales incorrectas (`detail`) o errores por campo.
         '403':
           content:
             application/json:
@@ -106,6 +106,22 @@ components:
           type: string
       required:
       - detail
+    ErrorInicioSesion:
+      type: object
+      description: |-
+        400 de `POST`: `detail` si las credenciales fallan; una lista de mensajes por campo si
+        falta alguno o excede el máximo (errores de validación de DRF).
+      properties:
+        detail:
+          type: string
+        usuario:
+          type: array
+          items:
+            type: string
+        contrasena:
+          type: array
+          items:
+            type: string
     InicioSesion:
       type: object
       properties:

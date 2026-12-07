@@ -34,6 +34,15 @@ export interface components {
         Error: {
             detail: string;
         };
+        /**
+         * @description 400 de `POST`: `detail` si las credenciales fallan; una lista de mensajes por campo si
+         *     falta alguno o excede el máximo (errores de validación de DRF).
+         */
+        ErrorInicioSesion: {
+            detail?: string;
+            usuario?: string[];
+            contrasena?: string[];
+        };
         InicioSesion: {
             usuario: string;
             contrasena: string;
@@ -95,13 +104,13 @@ export interface operations {
                     "application/json": components["schemas"]["CuentaSesion"];
                 };
             };
-            /** @description Credenciales incorrectas, o errores por campo si falta alguno. */
+            /** @description Credenciales incorrectas (`detail`) o errores por campo. */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ErrorInicioSesion"];
                 };
             };
             403: {

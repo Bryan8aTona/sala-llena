@@ -5,7 +5,7 @@ aislada) y `admin-evento-con-fuga` devuelve datos de una cuenta a quien los pida
 comprobar que la prueba de aislamiento falla cuando hay una fuga.
 """
 
-from django.urls import URLPattern, URLResolver, include, path
+from django.urls import URLPattern, URLResolver, include, path, re_path
 from rest_framework.exceptions import NotFound
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -31,5 +31,8 @@ urlpatterns: list[URLPattern | URLResolver] = [
     path("api/admin/eventos/<int:pk>/", EventoOculto.as_view(), name="admin-evento-detalle"),
     path("api/admin/fugas/<int:pk>/", EventoConFuga.as_view(), name="admin-evento-con-fuga"),
     path("api/admin/sin-nombre/", SinNombre.as_view()),
+    path(
+        "api/", include([re_path(r"^admin/regex/$", SinNombre.as_view(), name="admin-con-regex")])
+    ),
     path("", include("config.urls")),
 ]

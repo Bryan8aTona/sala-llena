@@ -105,7 +105,8 @@ def _recorrer(
     convertidores: Mapping[str, Any] | None = None,
 ) -> Iterator[tuple[URLPattern, str, str, dict[str, Any]]]:
     for patron in patrones:
-        texto = prefijo + str(patron.pattern)
+        # Una ruta `re_path(r"^admin/…$")` anidada deja `^` y `$` a media cadena: se quitan.
+        texto = prefijo + str(patron.pattern).removeprefix("^").removesuffix("$")
         propios = {**(convertidores or {}), **getattr(patron.pattern, "converters", {})}
         if isinstance(patron, URLResolver):
             nuevo = f"{espacio}{patron.namespace}:" if patron.namespace else espacio
@@ -232,6 +233,7 @@ def test_detecta_una_ruta_sin_clasificar() -> None:  # RNF-2
 
     nombres = [r.nombre for r in sin_clasificar]
     assert "admin-evento-detalle" in nombres
+    assert "admin-con-regex" in nombres  # `re_path` dentro de un `include` no se escapa
     assert None in nombres  # una ruta de administración sin nombre también se reporta
     assert "admin-sesion" not in nombres
 

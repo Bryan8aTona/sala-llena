@@ -54,3 +54,17 @@ def test_con_usuario_inexistente_igual_se_llama_a_authenticate(
 
     assert autenticar("  nadie ", "secreta-123") is None
     assert llamadas == ["nadie"]
+
+
+def test_usuario_con_acento_descompuesto_coincide_con_el_guardado(db: None) -> None:
+    jose = Cuenta.objects.create_user(username="josé", password="secreta-123", nombre="José")
+
+    assert autenticar("josé", "secreta-123") == jose  # «e» + acento combinado
+
+
+def test_con_cuentas_que_solo_difieren_en_mayusculas_gana_la_exacta(db: None) -> None:
+    mayuscula = Cuenta.objects.create_user(username="Ana", password="una-clave-1", nombre="A")
+    minuscula = Cuenta.objects.create_user(username="ana", password="otra-clave-2", nombre="a")
+
+    assert autenticar("ana", "otra-clave-2") == minuscula
+    assert autenticar("Ana", "una-clave-1") == mayuscula

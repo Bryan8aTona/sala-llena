@@ -40,6 +40,15 @@ class ErrorSerializer(serializers.Serializer[Any]):
     detail = serializers.CharField()
 
 
+class ErrorInicioSesionSerializer(serializers.Serializer[Any]):
+    """400 de `POST`: `detail` si las credenciales fallan; una lista de mensajes por campo si
+    falta alguno o excede el máximo (errores de validación de DRF)."""
+
+    detail = serializers.CharField(required=False)
+    usuario = serializers.ListField(child=serializers.CharField(), required=False)
+    contrasena = serializers.ListField(child=serializers.CharField(), required=False)
+
+
 class CredencialesIncorrectas(APIException):
     """Mismo mensaje para usuario inexistente, contraseña incorrecta y cuenta inactiva."""
 
@@ -89,8 +98,8 @@ class VistaSesion(APIView):
         responses={
             200: CuentaSesionSerializer,
             400: OpenApiResponse(
-                ErrorSerializer,
-                description="Credenciales incorrectas, o errores por campo si falta alguno.",
+                ErrorInicioSesionSerializer,
+                description="Credenciales incorrectas (`detail`) o errores por campo.",
             ),
             403: ErrorSerializer,
             429: ErrorSerializer,
