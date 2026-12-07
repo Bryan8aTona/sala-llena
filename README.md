@@ -39,7 +39,7 @@ Las pruebas solo corren contra una base local cuyo nombre empieza con `test_`; c
 
 ## Cómo se trabaja
 
-Cada cambio nace de un issue y entra por un PR con la CI en verde. El proceso completo está en `docs/metodologia.md`; el diseño, en `docs/arquitectura.md`.
+Cada cambio nace de un issue y entra por un PR con la CI en verde. Las reglas de trabajo están en `AGENTS.md`; el diseño, en `docs/arquitectura.md`.
 
 ## Licencia
 

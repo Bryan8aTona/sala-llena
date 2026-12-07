@@ -1,6 +1,6 @@
 # Requerimientos
 
-<!-- Lo redacta /arranque 1. Cada regla tiene ID y se puede comprobar con una prueba. -->
+<!-- Lo redacta /taller:arranque 1. Cada regla tiene ID y se puede comprobar con una prueba. -->
 
 Fuente: `docs/brief.md`. Las horas se guardan en UTC y se muestran en hora de la Ciudad de México. Los montos son en pesos mexicanos con centavos exactos.
 

@@ -2,7 +2,7 @@
 # Corre todas las compuertas del proyecto con un solo comando.
 # Lo usan el agente, el hook de cierre, la CI y el humano: un solo criterio de "verde".
 #
-# Cada entrada de GATES es "nombre|comando". /arranque 3 las llena según el stack.
+# Cada entrada de GATES es "nombre|comando". /taller:arranque 3 las llena según el stack.
 # Ejemplo:
 #   GATES=(
 #     "formato|npx prettier --check ."
@@ -33,7 +33,7 @@ if [ ! -d frontend/node_modules ]; then
 fi
 
 if [ "${#GATES[@]}" -eq 0 ]; then
-  echo "scripts/check: todavía no hay compuertas configuradas (se configuran en /arranque 3)."
+  echo "scripts/check: todavía no hay compuertas configuradas (se configuran en /taller:arranque 3)."
   exit 0
 fi
 

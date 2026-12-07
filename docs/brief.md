@@ -1,6 +1,6 @@
 # Brief
 
-<!-- Lo llena /arranque 0 con tus respuestas. Nada se decide sin ti. -->
+<!-- Lo llena /taller:arranque 0 con tus respuestas. Nada se decide sin ti. -->
 
 ## Problema
 
