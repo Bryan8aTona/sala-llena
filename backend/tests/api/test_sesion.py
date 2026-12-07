@@ -96,6 +96,26 @@ def test_inicio_con_token_csrf_invalido_da_403(anonimo: APIClient, cuenta_a: Cue
     assert not Session.objects.exists()
 
 
+def test_iniciar_sesion_rota_el_token_csrf(
+    anonimo: APIClient, iniciar: Iniciar, token_csrf: TokenCsrf, cuenta_a: Cuenta
+) -> None:
+    antes = token_csrf(anonimo)
+
+    respuesta = iniciar(anonimo, "ana", CONTRASENA)
+
+    assert respuesta.status_code == 200
+    assert respuesta.cookies["csrftoken"].value != antes
+
+
+def test_un_post_sin_csrf_no_gasta_intentos_de_la_ip(
+    anonimo: APIClient, iniciar: Iniciar, cuenta_a: Cuenta
+) -> None:
+    for _ in range(10):  # p. ej. un formulario de otro sitio en el navegador de la persona
+        assert anonimo.post(RUTA_SESION, {}, format="json").status_code == 403
+
+    assert iniciar(anonimo, "ana", CONTRASENA).status_code == 200
+
+
 def test_el_inicio_de_sesion_solo_acepta_json(
     anonimo: APIClient, token_csrf: TokenCsrf, cuenta_a: Cuenta
 ) -> None:

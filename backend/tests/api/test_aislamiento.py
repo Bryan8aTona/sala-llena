@@ -34,10 +34,6 @@ def _sin_argumentos(recurso: Any) -> dict[str, Any]:
     return {}
 
 
-def _sin_estado(recurso: Any) -> Any:
-    return None
-
-
 @dataclass(frozen=True)
 class Caso:
     """Cómo comprobar que la cuenta B no ve ni toca lo que la cuenta A crea en una ruta.
@@ -56,7 +52,7 @@ class Caso:
     metodos: tuple[str, ...]
     crear: Callable[[Cuenta], Any]
     argumentos: Callable[[Any], dict[str, Any]] = _sin_argumentos
-    estado: Callable[[Any], Any] = _sin_estado
+    estado: Callable[[Any], Any] | None = None
     cuerpo: Mapping[str, Any] = field(default_factory=dict)
     marca: str | None = None
     argumentos_inexistentes: Mapping[str, Any] | None = None
@@ -166,9 +162,13 @@ def verificar_otra_cuenta(
     cuenta_b: Cuenta,
 ) -> None:
     """Con la sesión de B pide lo de A y comprueba lo que exige el `tipo` del caso (RN-1)."""
+    if metodo != "GET":
+        # Sin esto, una vista que modifique lo de A y responda 404 pasaría la prueba.
+        assert caso.estado is not None, f"{nombre}: un Caso con {metodo} necesita `estado`."
+    estado = caso.estado or (lambda recurso: None)
     recurso = caso.crear(cuenta_a)
     url = reverse(nombre, kwargs=caso.argumentos(recurso))
-    antes = caso.estado(recurso)
+    antes = estado(recurso)
 
     respuesta = _pedir(cliente_b, token_b, metodo, url, caso.cuerpo)
     cuerpo = respuesta.content.decode()
@@ -204,7 +204,7 @@ def verificar_otra_cuenta(
         assert caso.marca, "Un caso de colección o singular necesita una `marca` única."
     if caso.marca:
         assert caso.marca not in cuerpo, f"{metodo} {url} filtra datos de otra cuenta."
-    assert caso.estado(recurso) == antes, f"{metodo} {url} cambió el recurso de otra cuenta."
+    assert estado(recurso) == antes, f"{metodo} {url} cambió el recurso de otra cuenta."
 
 
 # --- La lista está completa ---------------------------------------------------------------------
@@ -371,4 +371,45 @@ def test_la_maquinaria_falla_con_un_detalle_que_devuelve_datos_ajenos(
             cliente_b,
             token_csrf(cliente_b),
             cuenta_b,
+        )
+
+
+@pytest.mark.django_db
+@pytest.mark.urls(URLCONF_RUTA_NUEVA)
+def test_la_maquinaria_exige_estado_si_el_metodo_puede_modificar(
+    cuenta_a: Cuenta, cuenta_b: Cuenta, cliente_de: ClienteDe, token_csrf: TokenCsrf
+) -> None:
+    caso = Caso(tipo="detalle", metodos=("DELETE",), crear=lambda cuenta: 7)
+    cliente_b = cliente_de(cuenta_b)
+
+    with pytest.raises(AssertionError, match="necesita `estado`"):
+        verificar_otra_cuenta(
+            "admin-evento-detalle",
+            caso,
+            "DELETE",
+            cuenta_a,
+            cliente_b,
+            token_csrf(cliente_b),
+            cuenta_b,
+        )
+
+
+@pytest.mark.django_db
+def test_la_maquinaria_falla_si_el_recurso_de_a_cambio(
+    cuenta_a: Cuenta, cuenta_b: Cuenta, cliente_de: ClienteDe, token_csrf: TokenCsrf
+) -> None:
+    cambios = iter(range(100))
+    caso = Caso(
+        tipo="singular",
+        metodos=("GET",),
+        crear=lambda cuenta: cuenta,
+        estado=lambda recurso: next(cambios),  # distinto antes y después: simula un cambio
+        marca="Ana",
+        esperado={"GET": 200},
+    )
+    cliente_b = cliente_de(cuenta_b)
+
+    with pytest.raises(AssertionError, match="cambió el recurso de otra cuenta"):
+        verificar_otra_cuenta(
+            "admin-sesion", caso, "GET", cuenta_a, cliente_b, token_csrf(cliente_b), cuenta_b
         )

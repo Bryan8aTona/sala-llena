@@ -39,3 +39,18 @@ def test_la_contrasena_si_distingue_mayusculas_y_conserva_espacios(cuenta_a: Cue
 
 def test_no_mezcla_cuentas_con_usuarios_parecidos(cuenta_a: Cuenta, cuenta_b: Cuenta) -> None:
     assert autenticar("beto", "secreta-123") == cuenta_b
+
+
+def test_con_usuario_inexistente_igual_se_llama_a_authenticate(
+    cuenta_a: Cuenta, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Conserva la mitigación de tiempos de `ModelBackend`: no devuelve antes de hashear."""
+    llamadas: list[str] = []
+
+    def espia(**credenciales: str) -> None:
+        llamadas.append(credenciales["username"])
+
+    monkeypatch.setattr("sala_llena.aplicacion.sesion.authenticate", espia)
+
+    assert autenticar("  nadie ", "secreta-123") is None
+    assert llamadas == ["nadie"]

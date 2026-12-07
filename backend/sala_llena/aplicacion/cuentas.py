@@ -7,6 +7,7 @@ from sala_llena.datos.cuentas import Cuenta
 
 NOMBRE_MAX = 120
 USUARIO_MAX = 150
+CONTRASENA_MAX = 128  # el mismo límite que acepta el inicio de sesión
 
 
 class UsuarioYaExiste(Exception):
@@ -23,6 +24,8 @@ def crear_cuenta(usuario: str, contrasena: str, nombre: str) -> Cuenta:
     nombre = nombre.strip()
     if not usuario or len(usuario) > USUARIO_MAX:
         raise DatosInvalidos(f"El usuario debe tener entre 1 y {USUARIO_MAX} caracteres.")
+    if len(contrasena) > CONTRASENA_MAX:
+        raise DatosInvalidos(f"La contraseña no puede tener más de {CONTRASENA_MAX} caracteres.")
     try:
         UnicodeUsernameValidator()(usuario)
         validate_password(contrasena)

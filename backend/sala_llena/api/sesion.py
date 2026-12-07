@@ -17,6 +17,7 @@ from rest_framework.views import APIView
 
 from sala_llena.api.autenticacion import AutenticacionSesion
 from sala_llena.api.limites import LimiteSesionPorHora, LimiteSesionPorMinuto
+from sala_llena.aplicacion.cuentas import CONTRASENA_MAX
 from sala_llena.aplicacion.sesion import autenticar
 from sala_llena.datos.cuentas import Cuenta
 
@@ -25,7 +26,9 @@ MENSAJE_CREDENCIALES = "Usuario o contraseña incorrectos."
 
 class InicioSesionSerializer(serializers.Serializer[Any]):
     usuario = serializers.CharField(max_length=150)
-    contrasena = serializers.CharField(max_length=128, trim_whitespace=False, write_only=True)
+    contrasena = serializers.CharField(
+        max_length=CONTRASENA_MAX, trim_whitespace=False, write_only=True
+    )
 
 
 class CuentaSesionSerializer(serializers.Serializer[Cuenta]):
@@ -56,6 +59,15 @@ class VistaSesion(APIView):
             return [AllowAny()]
         return super().get_permissions()
 
+    def check_throttles(self, request: Request) -> None:
+        # DRF no verifica CSRF en peticiones sin sesión, y aquí hace falta: sin esto otro sitio
+        # podría iniciar sesión en el navegador de la persona con una cuenta ajena. Va antes del
+        # límite para que una petición sin token (p. ej. un formulario de otro sitio) no gaste
+        # los intentos de la IP de quien la recibe.
+        if request.method == "POST":
+            AutenticacionSesion().enforce_csrf(request)
+        super().check_throttles(request)
+
     def get_throttles(self) -> list[BaseThrottle]:
         # Solo el inicio de sesión gasta intentos; consultar y cerrar sesión no.
         if self.request.method == "POST":
@@ -85,9 +97,6 @@ class VistaSesion(APIView):
         },
     )
     def post(self, request: Request) -> Response:
-        # DRF no verifica CSRF en peticiones sin sesión, y aquí hace falta: sin esto otro sitio
-        # podría iniciar sesión en el navegador de la persona con una cuenta ajena.
-        AutenticacionSesion().enforce_csrf(request)
         datos = InicioSesionSerializer(data=request.data)
         datos.is_valid(raise_exception=True)
         cuenta = autenticar(datos.validated_data["usuario"], datos.validated_data["contrasena"])

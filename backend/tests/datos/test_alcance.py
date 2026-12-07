@@ -54,12 +54,16 @@ def test_de_cuenta_rechaza_una_cuenta_sin_guardar() -> None:  # RN-1
 
 
 def test_todo_modelo_tiene_de_cuenta_o_esta_exento() -> None:  # RN-1
-    sin_alcance = [
-        modelo.__name__
-        for modelo in apps.get_app_config("sala_llena").get_models()
-        if modelo not in SIN_ALCANCE and not hasattr(modelo._default_manager, "de_cuenta")
-    ]
+    sin_alcance = []
+    for modelo in apps.get_app_config("sala_llena").get_models():
+        if modelo in SIN_ALCANCE:
+            continue
+        manager = modelo._default_manager
+        # `de_cuenta` sin `ruta_cuenta` existiría, pero fallaría al usarse.
+        clase = getattr(manager, "_queryset_class", None)
+        if not hasattr(manager, "de_cuenta") or not getattr(clase, "ruta_cuenta", None):
+            sin_alcance.append(modelo.__name__)
     assert sin_alcance == [], (
-        f"Estos modelos no tienen `de_cuenta` y no están en SIN_ALCANCE: {sin_alcance}. "
-        "Usa `objects = MiQuerySet.as_manager()` con `DeCuentaQuerySet`."
+        f"Estos modelos no tienen `de_cuenta` con `ruta_cuenta` y no están en SIN_ALCANCE: "
+        f"{sin_alcance}. Usa `objects = MiQuerySet.as_manager()` con `DeCuentaQuerySet`."
     )

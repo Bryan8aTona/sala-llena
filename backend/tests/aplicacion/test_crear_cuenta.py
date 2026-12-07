@@ -72,6 +72,14 @@ def test_usuario_invalido_falla(usuario: str) -> None:
 
 
 @pytest.mark.django_db
+def test_contrasena_de_mas_de_128_caracteres_falla() -> None:  # RN-2
+    with pytest.raises(CommandError, match="128"):
+        call_command("crear_cuenta", "ana", "--nombre", "Ana", "--contrasena", "a1-" * 50)
+
+    assert not Cuenta.objects.exists()
+
+
+@pytest.mark.django_db
 def test_contrasena_debil_falla() -> None:
     with pytest.raises(CommandError):
         call_command("crear_cuenta", "ana", "--nombre", "Ana", "--contrasena", "1")
