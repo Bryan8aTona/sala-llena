@@ -15,6 +15,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
 GATES=(
+  "dependencias-frontend|[ -d frontend/node_modules ] || { cd frontend && npm ci --no-audit --no-fund; }"
   "formato-backend|cd backend && uv run --quiet ruff format --check ."
   "formato-frontend|cd frontend && npx --no-install biome format ."
   "lint-backend|cd backend && uv run --quiet ruff check ."
@@ -27,18 +28,32 @@ GATES=(
   "build|cd frontend && npx --no-install vite build --logLevel warn"
 )
 
-# Las compuertas del frontend usan las herramientas instaladas en node_modules.
-if [ ! -d frontend/node_modules ]; then
-  (cd frontend && npm ci --no-audit --no-fund) || exit 1
+# Compuertas del harness: vienen con la plantilla y no se tocan al llenar GATES.
+HARNESS=(
+  "git-hooks|bash scripts/activar-hooks"
+)
+
+# La prueba de los hooks tarda: corre siempre en la CI, y en local solo si lo que
+# prueba difiere de origin/main (o si no hay con qué comparar).
+hooks_cambiados() {
+  local rutas=(.githooks scripts/activar-hooks scripts/probar-hooks scripts/check
+    .claude/hooks .claude/settings.json)
+  [ -n "${CI:-}" ] && return 0
+  git rev-parse --verify --quiet origin/main > /dev/null 2>&1 || return 0
+  git diff --quiet origin/main -- "${rutas[@]}" || return 0
+  [ -n "$(git ls-files --others --exclude-standard -- "${rutas[@]}")" ]
+}
+if hooks_cambiados; then
+  HARNESS+=("hooks|bash scripts/probar-hooks")
 fi
 
 if [ "${#GATES[@]}" -eq 0 ]; then
-  echo "scripts/check: todavía no hay compuertas configuradas (se configuran en /taller:arranque 3)."
-  exit 0
+  echo "scripts/check: todavía no hay compuertas del proyecto (se configuran en /taller:arranque 3)."
 fi
 
 fallas=0
-for gate in "${GATES[@]}"; do
+# La forma ${GATES[@]+...} evita el error de arreglo vacío con set -u en bash antiguo.
+for gate in "${HARNESS[@]}" ${GATES[@]+"${GATES[@]}"}; do
   nombre="${gate%%|*}"
   comando="${gate#*|}"
   echo "==> ${nombre}: ${comando}"

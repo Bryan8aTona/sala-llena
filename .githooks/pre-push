@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+#
+# Hook pre-push de git: protege main, master, la historia ya subida y los tags.
+# Decide con los refs que de verdad se van a subir, no con el texto del comando,
+# así que vale para cualquier persona, agente o script.
+# scripts/activar-hooks lo copia a .git/hooks/ y reconoce su copia por esta línea:
+# hook-versionado: pre-push
+# stdin: <ref local> <oid local> <ref remoto> <oid remoto>
+
+es_cero() { case "$1" in *[!0]*) return 1 ;; *) return 0 ;; esac; }
+
+bloquear() {
+  echo "Bloqueado por pre-push: $1" >&2
+  echo "Trabaja en una rama <tipo>/<número>-<slug> y entrega por PR; el merge lo hace el dueño." >&2
+  exit 1
+}
+
+# Un agente de Claude Code (exporta CLAUDECODE) no sube nada estando en main o
+# master. El dueño sí: desde ahí publica los tags.
+if [ -n "${CLAUDECODE:-}" ]; then
+  rama="$(git rev-parse --abbrev-ref HEAD 2> /dev/null)"
+  case "$rama" in
+    main | master) bloquear "estás en la rama $rama (para publicar un tag, usa una terminal fuera de Claude Code)." ;;
+  esac
+fi
+
+while read -r linea; do
+  # Se lee desde la derecha: el origen puede traer espacios (HEAD^{/un mensaje}).
+  oid_remoto="${linea##* }" resto="${linea% *}"
+  ref_remoto="${resto##* }" resto="${resto% *}"
+  oid_local="${resto##* }"
+  case "$ref_remoto" in
+    refs/heads/main | refs/heads/master)
+      bloquear "push a main o master ($ref_remoto)."
+      ;;
+    refs/heads/*)
+      # Crear o borrar una rama de trabajo se permite; reescribirla, no.
+      if es_cero "$oid_local" || es_cero "$oid_remoto"; then continue; fi
+      git cat-file -e "$oid_remoto" 2> /dev/null ||
+        bloquear "$ref_remoto tiene commits que no tienes: haz 'git fetch', intégralos y repite."
+      git merge-base --is-ancestor "$oid_remoto" "$oid_local" 2> /dev/null ||
+        bloquear "push forzado: reescribe lo que ya está en $ref_remoto."
+      ;;
+    refs/tags/*)
+      # Los tags son los releases: se crean, pero no se mueven ni se borran.
+      es_cero "$oid_remoto" || bloquear "$ref_remoto ya existe en el remoto: no se mueve ni se borra."
+      ;;
+  esac
+done
+exit 0
