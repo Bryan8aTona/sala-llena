@@ -24,6 +24,23 @@
       "Bash(gh pr checks *)",
       "Bash(gh pr diff *)"
     ],
+    "ask": [
+      "Bash(rm -rf *)",
+      "Bash(git reset --hard *)",
+      "Bash(git clean *)",
+      "Bash(docker compose down -v*)",
+      "Bash(docker compose down --volumes*)",
+      "Bash(docker volume rm *)",
+      "Bash(docker volume prune*)",
+      "Bash(claude plugin install *)",
+      "Bash(claude plugin uninstall *)",
+      "Bash(claude plugin marketplace add *)",
+      "Edit(./.githooks/**)",
+      "Edit(./scripts/activar-hooks)",
+      "Edit(./scripts/check)",
+      "Edit(./.claude/hooks/**)",
+      "Edit(./.claude/settings.json)"
+    ],
     "deny": [
       "Read(./.env)",
       "Read(./.env.local)",
@@ -66,18 +83,6 @@
       "Bash(render deploys *)",
       "Bash(render deploy *)",
       "Bash(curl *api.render.com/deploy/*)"
-    ],
-    "ask": [
-      "Bash(rm -rf *)",
-      "Bash(git reset --hard *)",
-      "Bash(git clean *)",
-      "Bash(docker compose down -v*)",
-      "Bash(docker compose down --volumes*)",
-      "Bash(docker volume rm *)",
-      "Bash(docker volume prune*)",
-      "Bash(claude plugin install *)",
-      "Bash(claude plugin uninstall *)",
-      "Bash(claude plugin marketplace add *)"
     ]
   },
   "hooks": {
