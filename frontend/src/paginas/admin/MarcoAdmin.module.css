@@ -1,0 +1,52 @@
+.marco {
+  min-height: 100vh;
+}
+
+.encabezado {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem var(--espacio);
+  padding: 0.5rem var(--espacio);
+  background: var(--color-superficie);
+  border-bottom: 1px solid var(--color-borde);
+}
+
+.enlace {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--zona-tactil);
+  min-width: var(--zona-tactil);
+  font-weight: 700;
+  color: var(--color-acento);
+}
+
+.cuenta {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-texto-suave);
+}
+
+.boton {
+  min-height: var(--zona-tactil);
+  min-width: var(--zona-tactil);
+  padding: 0 var(--espacio);
+  border: 1px solid var(--color-acento);
+  border-radius: var(--radio);
+  background: var(--color-superficie);
+  color: var(--color-acento);
+  cursor: pointer;
+}
+
+.contenido {
+  padding: var(--espacio);
+  max-width: 100%;
+}
+
+.error {
+  margin: var(--espacio);
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radio);
+  background: var(--color-error-fondo);
+  color: var(--color-error);
+}

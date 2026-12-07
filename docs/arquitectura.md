@@ -54,6 +54,8 @@ El backend es un solo app Django (`backend/sala_llena/`) dividido en capas ([ADR
 | `paginas/entrada/` | Búsqueda y registro de llegadas |
 | `componentes/` | Cuadrícula de lugares, confirmación de acciones destructivas (RNF-11), campos de monto y fecha |
 | `api/` | Tipos generados del esquema OpenAPI y cliente tipado ([ADR 0011](decisiones/0011-contrato-openapi-y-tipos-generados.md)) |
+| `api/cliente.ts`, `api/sesion.ts` | Cliente con `X-CSRFToken` en toda petición que modifica (lee la cookie en cada llamada y, si falta, la pide con `GET /api/admin/sesion/`), hooks de sesión y mensajes de error en español (`api/errores.ts`). Un 401 en otra ruta de administración marca la sesión como caducada |
+| `componentes/RutaProtegida.tsx` | Todo `/admin/*` exige sesión; sin ella redirige a `/admin/entrar` y recuerda la ruta pedida. Al iniciar o cerrar sesión se borra la caché de datos para no mostrar los de otra cuenta |
 | `lib/formato.ts` | Montos como `$1,234.00` (RNF-8) y fechas en `America/Mexico_City` (RNF-9) |
 
 Bibliotecas: [ADR 0012](decisiones/0012-bibliotecas-del-frontend.md).
