@@ -1,0 +1,417 @@
+"""RN-1 y RNF-2: toda ruta de administración exige sesión y está aislada por cuenta.
+
+Cuando agregues una ruta bajo `/api/admin/` (nombre `admin-…`), esta prueba falla hasta que la
+clasifiques:
+
+- `AISLADAS`: la ruta devuelve o cambia datos de una cuenta. Declara un `Caso` que crea el
+  recurso con la cuenta A y comprueba, con la sesión de la cuenta B, que no lo ve ni lo toca.
+  El `Caso` debe cubrir todos los métodos de la ruta.
+- `EXENTAS`: la ruta no recibe ni devuelve datos de una cuenta. Solo con una razón escrita.
+"""
+
+import json
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+import pytest
+from django.urls import URLPattern, URLResolver, get_resolver, reverse
+from django.urls.converters import IntConverter, UUIDConverter
+from rest_framework.test import APIClient
+
+from sala_llena.datos.cuentas import Cuenta
+
+PREFIJO_ADMIN = "api/admin/"
+METODOS_ESTANDAR = ("DELETE", "GET", "PATCH", "POST", "PUT")
+CUERPO = frozenset({"POST", "PUT", "PATCH"})
+URLCONF_RUTA_NUEVA = "tests.api.urls_ruta_nueva"
+
+ClienteDe = Callable[[Cuenta], APIClient]
+TokenCsrf = Callable[[APIClient], str]
+
+
+def _sin_argumentos(recurso: Any) -> dict[str, Any]:
+    return {}
+
+
+@dataclass(frozen=True)
+class Caso:
+    """Cómo comprobar que la cuenta B no ve ni toca lo que la cuenta A crea en una ruta.
+
+    `tipo` fija lo esperado con la sesión de B (RN-1):
+    - `detalle`: ruta con identificador. Responde 404, igual que uno inexistente
+      (`argumentos_inexistentes` da esos argumentos).
+    - `coleccion`: listado o ruta sin identificador. `GET` da 200 sin la `marca` de A (un texto
+      único que `crear` pone en los datos de A). `POST` crea a nombre de B: `dueno_de_lo_creado`
+      toma el cuerpo de la respuesta y devuelve la cuenta dueña.
+    - `singular`: un recurso propio por cuenta. Nunca aparece la `marca` de A; el estado exacto
+      de cada método lo declara `esperado` (404 mientras B no tenga datos, o 200 con los suyos).
+    """
+
+    tipo: Literal["detalle", "coleccion", "singular"]
+    metodos: tuple[str, ...]
+    crear: Callable[[Cuenta], Any]
+    argumentos: Callable[[Any], dict[str, Any]] = _sin_argumentos
+    estado: Callable[[Any], Any] | None = None
+    cuerpo: Mapping[str, Any] = field(default_factory=dict)
+    marca: str | None = None
+    argumentos_inexistentes: Mapping[str, Any] | None = None
+    esperado: Mapping[str, int] = field(default_factory=dict)
+    dueno_de_lo_creado: Callable[[dict[str, Any]], Cuenta] | None = None
+
+
+EXENTAS: dict[str, str] = {
+    "admin-sesion": "Opera sobre la sesión de quien pide y no recibe identificadores.",
+}
+
+AISLADAS: dict[str, Caso] = {}
+
+
+@dataclass(frozen=True)
+class RutaAdmin:
+    nombre: str | None
+    patron: str
+    metodos: tuple[str, ...]
+    argumentos: dict[str, Any]
+
+    def url(self, urlconf: str | None = None) -> str:
+        assert self.nombre, f"La ruta {self.patron!r} no tiene nombre."
+        return reverse(self.nombre, kwargs=self.argumentos, urlconf=urlconf)
+
+
+def _valor_ficticio(convertidor: Any) -> Any:
+    if isinstance(convertidor, IntConverter):
+        return 1
+    if isinstance(convertidor, UUIDConverter):
+        return "00000000-0000-0000-0000-000000000001"
+    return "x"
+
+
+def _metodos_de(callback: Any) -> tuple[str, ...]:
+    acciones = getattr(callback, "actions", None)  # ViewSet de DRF
+    if acciones:
+        return tuple(sorted(metodo.upper() for metodo in acciones))
+    clase = getattr(callback, "cls", None) or getattr(callback, "view_class", None)
+    if clase is None:
+        return METODOS_ESTANDAR  # Vista de función: no sabemos qué acepta, se prueba todo.
+    definidos = (m.upper() for m in clase.http_method_names if hasattr(clase, m))
+    return tuple(sorted(m for m in definidos if m not in {"OPTIONS", "HEAD"}))
+
+
+def _recorrer(
+    patrones: list[URLPattern | URLResolver],
+    prefijo: str = "",
+    espacio: str = "",
+    convertidores: Mapping[str, Any] | None = None,
+) -> Iterator[tuple[URLPattern, str, str, dict[str, Any]]]:
+    for patron in patrones:
+        # Una ruta `re_path(r"^admin/…$")` anidada deja `^` y `$` a media cadena: se quitan.
+        texto = prefijo + str(patron.pattern).removeprefix("^").removesuffix("$")
+        propios = {**(convertidores or {}), **getattr(patron.pattern, "converters", {})}
+        if isinstance(patron, URLResolver):
+            nuevo = f"{espacio}{patron.namespace}:" if patron.namespace else espacio
+            yield from _recorrer(patron.url_patterns, texto, nuevo, propios)
+        else:
+            yield patron, texto.lstrip("^"), espacio, propios
+
+
+def rutas_admin(urlconf: str | None = None) -> list[RutaAdmin]:
+    """Toda ruta cuyo patrón completo empieza con `api/admin/`, con su nombre y sus métodos."""
+    rutas = []
+    for patron, texto, espacio, convertidores in _recorrer(get_resolver(urlconf).url_patterns):
+        if not texto.startswith(PREFIJO_ADMIN):
+            continue
+        nombre = f"{espacio}{patron.name}" if patron.name else None
+        argumentos = {n: _valor_ficticio(c) for n, c in convertidores.items()}
+        rutas.append(RutaAdmin(nombre, texto, _metodos_de(patron.callback), argumentos))
+    return rutas
+
+
+def rutas_sin_clasificar(urlconf: str | None = None) -> list[RutaAdmin]:
+    """Rutas de administración que no están en `AISLADAS` ni en `EXENTAS` (o no tienen nombre)."""
+    clasificadas = AISLADAS.keys() | EXENTAS.keys()
+    return [r for r in rutas_admin(urlconf) if r.nombre not in clasificadas]
+
+
+def pares_ruta_metodo() -> list[tuple[RutaAdmin, str]]:
+    return [
+        (ruta, metodo)
+        for ruta in rutas_admin()
+        for metodo in ruta.metodos
+        if (ruta.nombre, metodo) != ("admin-sesion", "POST")  # iniciar sesión es público
+    ]
+
+
+def pares_aislados() -> list[tuple[str, str]]:
+    return [(nombre, metodo) for nombre, caso in AISLADAS.items() for metodo in caso.metodos]
+
+
+def _pedir(cliente: APIClient, token: str, metodo: str, url: str, cuerpo: Mapping[str, Any]) -> Any:
+    datos = json.dumps(cuerpo) if metodo in CUERPO else ""
+    return cliente.generic(
+        metodo, url, datos, content_type="application/json", HTTP_X_CSRFTOKEN=token
+    )
+
+
+def verificar_otra_cuenta(
+    nombre: str,
+    caso: Caso,
+    metodo: str,
+    cuenta_a: Cuenta,
+    cliente_b: APIClient,
+    token_b: str,
+    cuenta_b: Cuenta,
+) -> None:
+    """Con la sesión de B pide lo de A y comprueba lo que exige el `tipo` del caso (RN-1)."""
+    if metodo != "GET":
+        # Sin esto, una vista que modifique lo de A y responda 404 pasaría la prueba.
+        assert caso.estado is not None, f"{nombre}: un Caso con {metodo} necesita `estado`."
+    estado = caso.estado or (lambda recurso: None)
+    recurso = caso.crear(cuenta_a)
+    url = reverse(nombre, kwargs=caso.argumentos(recurso))
+    antes = estado(recurso)
+
+    respuesta = _pedir(cliente_b, token_b, metodo, url, caso.cuerpo)
+    cuerpo = respuesta.content.decode()
+
+    if caso.tipo == "detalle":
+        assert respuesta.status_code == 404, f"{metodo} {url} dio {respuesta.status_code}"
+        assert caso.argumentos_inexistentes is not None, "Un caso `detalle` necesita inexistentes."
+        inexistente = _pedir(
+            cliente_b,
+            token_b,
+            metodo,
+            reverse(nombre, kwargs=dict(caso.argumentos_inexistentes)),
+            caso.cuerpo,
+        )
+        assert (respuesta.status_code, cuerpo) == (
+            inexistente.status_code,
+            inexistente.content.decode(),
+        ), "La respuesta por un recurso ajeno debe ser igual a la de uno inexistente."
+    elif caso.tipo == "coleccion":
+        if metodo == "POST":
+            assert respuesta.status_code == 201, f"POST {url} dio {respuesta.status_code}"
+            assert caso.dueno_de_lo_creado is not None, "Un POST de colección necesita dueño."
+            assert caso.dueno_de_lo_creado(respuesta.json()) == cuenta_b
+        else:
+            assert respuesta.status_code == 200, f"{metodo} {url} dio {respuesta.status_code}"
+    else:
+        assert metodo in caso.esperado, f"Falta `esperado` para {metodo}."
+        assert respuesta.status_code == caso.esperado[metodo], (
+            f"{metodo} {url} dio {respuesta.status_code}"
+        )
+
+    if caso.tipo != "detalle" and metodo != "POST":
+        assert caso.marca, "Un caso de colección o singular necesita una `marca` única."
+    if caso.marca:
+        assert caso.marca not in cuerpo, f"{metodo} {url} filtra datos de otra cuenta."
+    assert estado(recurso) == antes, f"{metodo} {url} cambió el recurso de otra cuenta."
+
+
+# --- La lista está completa ---------------------------------------------------------------------
+
+
+def test_toda_ruta_admin_esta_clasificada() -> None:  # RNF-2
+    sin_nombre = [r.patron for r in rutas_admin() if not r.nombre]
+    assert sin_nombre == [], f"Rutas de administración sin nombre (usa `admin-…`): {sin_nombre}"
+    assert [r.nombre for r in rutas_sin_clasificar()] == [], (
+        "Clasifica estas rutas en `AISLADAS` (con un `Caso`) o en `EXENTAS` (con una razón)."
+    )
+    nombres = {r.nombre for r in rutas_admin()}
+    vencidas = (AISLADAS.keys() | EXENTAS.keys()) - nombres
+    assert vencidas == set(), f"Entradas de la lista que ya no existen: {sorted(vencidas)}"
+    assert AISLADAS.keys().isdisjoint(EXENTAS), "Una ruta no puede estar en ambas listas."
+    for ruta in rutas_admin():
+        if ruta.nombre in AISLADAS:
+            sin_cubrir = set(ruta.metodos) - set(AISLADAS[ruta.nombre].metodos)
+            assert sin_cubrir == set(), f"{ruta.nombre}: su Caso no cubre {sorted(sin_cubrir)}"
+
+
+@pytest.mark.urls(URLCONF_RUTA_NUEVA)
+def test_detecta_una_ruta_sin_clasificar() -> None:  # RNF-2
+    sin_clasificar = rutas_sin_clasificar(URLCONF_RUTA_NUEVA)
+
+    nombres = [r.nombre for r in sin_clasificar]
+    assert "admin-evento-detalle" in nombres
+    assert "admin-con-regex" in nombres  # `re_path` dentro de un `include` no se escapa
+    assert None in nombres  # una ruta de administración sin nombre también se reporta
+    assert "admin-sesion" not in nombres
+
+
+def test_rutas_admin_lee_los_metodos_de_la_vista() -> None:
+    sesion = next(r for r in rutas_admin() if r.nombre == "admin-sesion")
+
+    assert sesion.metodos == ("DELETE", "GET", "POST")
+    assert sesion.url() == "/api/admin/sesion/"
+
+
+# --- Sin sesión ---------------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("ruta", "metodo"),
+    pares_ruta_metodo(),
+    ids=lambda v: v if isinstance(v, str) else str(v.nombre),
+)
+def test_sin_sesion_se_rechaza(ruta: RutaAdmin, metodo: str) -> None:  # RN-1
+    cliente = APIClient(enforce_csrf_checks=True)
+
+    respuesta = cliente.generic(metodo, ruta.url(), "", content_type="application/json")
+
+    assert respuesta.status_code == 401, f"{metodo} {ruta.patron} dio {respuesta.status_code}"
+
+
+# --- Con la sesión de otra cuenta ---------------------------------------------------------------
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("nombre", "metodo"), pares_aislados())
+def test_otra_cuenta_no_ve_ni_toca_lo_ajeno(
+    nombre: str,
+    metodo: str,
+    cuenta_a: Cuenta,
+    cuenta_b: Cuenta,
+    cliente_de: ClienteDe,
+    token_csrf: TokenCsrf,
+) -> None:  # RN-1, RNF-2
+    cliente_b = cliente_de(cuenta_b)
+    verificar_otra_cuenta(
+        nombre, AISLADAS[nombre], metodo, cuenta_a, cliente_b, token_csrf(cliente_b), cuenta_b
+    )
+
+
+# --- La maquinaria de arriba detecta fugas (no hay rutas de datos todavía) -----------------------
+
+
+def _caso_sesion(marca: str) -> Caso:
+    return Caso(
+        tipo="singular",
+        metodos=("GET",),
+        crear=lambda cuenta: cuenta,
+        marca=marca,
+        esperado={"GET": 200},
+    )
+
+
+@pytest.mark.django_db
+def test_la_maquinaria_acepta_un_singular_que_no_filtra(
+    cuenta_a: Cuenta, cuenta_b: Cuenta, cliente_de: ClienteDe, token_csrf: TokenCsrf
+) -> None:
+    cliente_b = cliente_de(cuenta_b)
+
+    # `admin-sesion` solo devuelve la cuenta de quien pide: nunca el nombre de A.
+    verificar_otra_cuenta(
+        "admin-sesion",
+        _caso_sesion("Ana"),
+        "GET",
+        cuenta_a,
+        cliente_b,
+        token_csrf(cliente_b),
+        cuenta_b,
+    )
+
+
+@pytest.mark.django_db
+def test_la_maquinaria_falla_si_la_respuesta_contiene_la_marca(
+    cuenta_a: Cuenta, cuenta_b: Cuenta, cliente_de: ClienteDe, token_csrf: TokenCsrf
+) -> None:
+    cliente_b = cliente_de(cuenta_b)
+
+    # Con la marca de B, la respuesta sí la contiene: es lo que pasaría con una fuga.
+    with pytest.raises(AssertionError, match="filtra datos de otra cuenta"):
+        verificar_otra_cuenta(
+            "admin-sesion",
+            _caso_sesion("Beto"),
+            "GET",
+            cuenta_a,
+            cliente_b,
+            token_csrf(cliente_b),
+            cuenta_b,
+        )
+
+
+@pytest.mark.django_db
+@pytest.mark.urls(URLCONF_RUTA_NUEVA)
+def test_la_maquinaria_acepta_un_detalle_que_responde_404(
+    cuenta_a: Cuenta, cuenta_b: Cuenta, cliente_de: ClienteDe, token_csrf: TokenCsrf
+) -> None:
+    caso = Caso(
+        tipo="detalle",
+        metodos=("GET",),
+        crear=lambda cuenta: 7,
+        argumentos=lambda recurso: {"pk": recurso},
+        argumentos_inexistentes={"pk": 999_999},
+    )
+    cliente_b = cliente_de(cuenta_b)
+
+    verificar_otra_cuenta(
+        "admin-evento-detalle", caso, "GET", cuenta_a, cliente_b, token_csrf(cliente_b), cuenta_b
+    )
+
+
+@pytest.mark.django_db
+@pytest.mark.urls(URLCONF_RUTA_NUEVA)
+def test_la_maquinaria_falla_con_un_detalle_que_devuelve_datos_ajenos(
+    cuenta_a: Cuenta, cuenta_b: Cuenta, cliente_de: ClienteDe, token_csrf: TokenCsrf
+) -> None:
+    caso = Caso(
+        tipo="detalle",
+        metodos=("GET",),
+        crear=lambda cuenta: 7,
+        argumentos=lambda recurso: {"pk": recurso},
+        argumentos_inexistentes={"pk": 999_999},
+    )
+    cliente_b = cliente_de(cuenta_b)
+
+    with pytest.raises(AssertionError, match="dio 200"):
+        verificar_otra_cuenta(
+            "admin-evento-con-fuga",
+            caso,
+            "GET",
+            cuenta_a,
+            cliente_b,
+            token_csrf(cliente_b),
+            cuenta_b,
+        )
+
+
+@pytest.mark.django_db
+@pytest.mark.urls(URLCONF_RUTA_NUEVA)
+def test_la_maquinaria_exige_estado_si_el_metodo_puede_modificar(
+    cuenta_a: Cuenta, cuenta_b: Cuenta, cliente_de: ClienteDe, token_csrf: TokenCsrf
+) -> None:
+    caso = Caso(tipo="detalle", metodos=("DELETE",), crear=lambda cuenta: 7)
+    cliente_b = cliente_de(cuenta_b)
+
+    with pytest.raises(AssertionError, match="necesita `estado`"):
+        verificar_otra_cuenta(
+            "admin-evento-detalle",
+            caso,
+            "DELETE",
+            cuenta_a,
+            cliente_b,
+            token_csrf(cliente_b),
+            cuenta_b,
+        )
+
+
+@pytest.mark.django_db
+def test_la_maquinaria_falla_si_el_recurso_de_a_cambio(
+    cuenta_a: Cuenta, cuenta_b: Cuenta, cliente_de: ClienteDe, token_csrf: TokenCsrf
+) -> None:
+    cambios = iter(range(100))
+    caso = Caso(
+        tipo="singular",
+        metodos=("GET",),
+        crear=lambda cuenta: cuenta,
+        estado=lambda recurso: next(cambios),  # distinto antes y después: simula un cambio
+        marca="Ana",
+        esperado={"GET": 200},
+    )
+    cliente_b = cliente_de(cuenta_b)
+
+    with pytest.raises(AssertionError, match="cambió el recurso de otra cuenta"):
+        verificar_otra_cuenta(
+            "admin-sesion", caso, "GET", cuenta_a, cliente_b, token_csrf(cliente_b), cuenta_b
+        )

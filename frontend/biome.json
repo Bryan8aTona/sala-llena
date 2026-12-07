@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "files": {
-    "includes": ["**", "!**/dist", "!src/api/esquema.d.ts"]
+    "includes": ["**", "!**/dist", "!src/api/esquema.d.ts", "!src/api/openapi.yaml"]
   },
   "formatter": {
     "enabled": true,

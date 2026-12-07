@@ -1,3 +1,12 @@
-from django.urls import URLPattern, URLResolver
+"""Convención: toda ruta de administración vive bajo `admin/` y su nombre empieza con `admin-`.
 
-urlpatterns: list[URLPattern | URLResolver] = []
+`tests/api/test_aislamiento.py` falla si aparece una ruta de administración sin clasificar.
+"""
+
+from django.urls import URLPattern, URLResolver, path
+
+from sala_llena.api.sesion import VistaSesion
+
+urlpatterns: list[URLPattern | URLResolver] = [
+    path("admin/sesion/", VistaSesion.as_view(), name="admin-sesion"),
+]

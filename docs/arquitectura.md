@@ -86,6 +86,27 @@ El mapa de lugares, el resumen y la búsqueda calculan el estado efectivo al ins
 
 Todas las rutas de administración van bajo `/api/admin/`. El CSV se entrega en UTF-8 con BOM para que Excel muestre bien acentos y «ñ» (RN-30). La página pública de un evento en borrador responde «no disponible» (RN-4) y nunca incluye nombres, teléfonos, notas, referencias ni datos de cobro (RNF-6).
 
+### Sesión de administración
+
+Sesión de Django ([ADR 0007](decisiones/0007-sesion-de-django-y-cuenta-propia.md)); la spec completa está en `docs/specs/0001-sesion-y-aislamiento.md`.
+
+| Método | Sesión | CSRF | Respuestas |
+| --- | --- | --- | --- |
+| `GET /api/admin/sesion/` | Requerida | — | 200 `{usuario, nombre}` · 401. Siempre deja la cookie `csrftoken`, también con 401: la SPA obtiene el token antes de iniciar sesión |
+| `POST /api/admin/sesion/` | No | Requerido | 200 `{usuario, nombre}` · 400 (campos faltantes o «Usuario o contraseña incorrectos.») · 403 · 429 |
+| `DELETE /api/admin/sesion/` | Requerida | Requerido | 204 · 401 · 403 |
+
+- Sin sesión, toda ruta de `/api/admin/` responde 401 y la SPA manda al inicio de sesión solo con ese código; un CSRF faltante o inválido es 403. La API solo acepta JSON.
+- La cookie `sessionid` es `HttpOnly` y `SameSite=Lax`, dura 30 días y se renueva con cada petición. El usuario se compara sin espacios alrededor y sin distinguir mayúsculas.
+- Límite de intentos del `POST`: 5 por minuto y 20 por hora **por IP** (`api/limites.py`), con o sin sesión; un inicio correcto también cuenta. La caché es en memoria del proceso: con varios workers el límite real se multiplica y se reinicia al redesplegar. `NUM_PROXIES` de DRF se fija en #23 contra la topología real de Render; sin él, quien ataca puede variar `X-Forwarded-For` para eludir el límite.
+- Errores en español (RNF-10): `api/errores.py` traduce 401 y 429; `api/autenticacion.py`, el 403 de CSRF.
+
+### Cómo se agrega una ruta de administración
+
+1. Va bajo `admin/` en `api/urls.py` y su nombre empieza con `admin-`.
+2. Sus consultas pasan por `Modelo.objects.de_cuenta(cuenta)` (`datos/alcance.py`): el modelo hereda `DeCuentaQuerySet`, declara `ruta_cuenta` (`"cuenta"`, `"evento__cuenta"`…) y se usa con `as_manager()`. `tests/datos/test_alcance.py` falla si un modelo nuevo no lo tiene.
+3. Se clasifica en `tests/api/test_aislamiento.py` (RN-1, RNF-2), o la prueba falla: en `AISLADAS` con un `Caso` (`detalle`, `coleccion` o `singular`, que cubra todos sus métodos) o, solo si no recibe ni devuelve datos de una cuenta, en `EXENTAS` con la razón.
+
 ## Entornos y guardia de pruebas
 
 | Entorno | Base | Settings | Credenciales |
