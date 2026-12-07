@@ -37,6 +37,8 @@ Corre todas las compuertas: formato y lint (Ruff y Biome), tipos (mypy y tsc), e
 
 Las pruebas solo corren contra una base local cuyo nombre empieza con `test_`; con cualquier otra configuración, pytest se detiene antes de conectarse.
 
+En un clon nuevo, córrelo una vez antes de subir nada: copia el hook `pre-push` de git (`.githooks/`) a `.git/hooks/`; ese hook bloquea el push a `main`, el push forzado y mover o borrar un tag publicado.
+
 ## Cómo se trabaja
 
 Cada cambio nace de un issue y entra por un PR con la CI en verde. Las reglas de trabajo están en `AGENTS.md`; el diseño, en `docs/arquitectura.md`.

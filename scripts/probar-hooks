@@ -1,0 +1,493 @@
+#!/usr/bin/env bash
+# Prueba de la protección de main y de los tags: el pre-push de git, su activación,
+# el PreToolUse de Claude Code, los bloqueos de settings.json y cuándo scripts/check
+# corre esta prueba. Todo ocurre en repos temporales con un remoto local: no toca
+# este repo ni la red.
+set -uo pipefail
+raiz="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)" || exit 1
+trap 'cd /; rm -rf "$tmp"' EXIT
+
+# Aislar de la configuración y las variables de la máquina.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX CLAUDECODE CLAUDE_PROJECT_DIR
+export GIT_CONFIG_GLOBAL="$tmp/gitconfig" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+printf '[user]\n\tname = prueba\n\temail = prueba@example.invalid\n[init]\n\tdefaultBranch = main\n' > "$GIT_CONFIG_GLOBAL"
+
+total=0
+fallas=0
+ok() {
+  total=$((total + 1))
+  echo "  ok     $1"
+}
+falla() {
+  total=$((total + 1))
+  fallas=$((fallas + 1))
+  echo "  FALLA  $1"
+  [ -n "${2:-}" ] && printf '%s\n' "$2" | sed 's/^/           /'
+}
+comprueba() { # nombre, esperado, obtenido, [salida]
+  if [ "$2" = "$3" ]; then ok "$1"; else falla "$1 (esperado '$2', obtenido '$3')" "${4:-}"; fi
+}
+
+# --- Plantilla: un remoto local y un clon con cambios pendientes de subir --------
+base="$tmp/plantilla"
+git init -q --bare "$base/remoto.git"
+git init -q "$base/clon"
+(
+  cd "$base/clon" || exit 1
+  git remote add origin ../remoto.git
+  git commit -q --allow-empty -m base
+  git branch master
+  git push -q origin main master
+  git tag -a v1.0.0 -m release
+  git tag ligero
+  git push -q origin v1.0.0 ligero
+  git switch -q -c fix/1-x
+  git commit -q --allow-empty -m subido
+  git push -q -u origin fix/1-x
+  git commit -q --allow-empty -m pendiente
+  # main y master locales van un commit adelante: un push a ellos tendría efecto.
+  git switch -q master && git commit -q --allow-empty -m m
+  git switch -q main && git commit -q --allow-empty -m m
+  git switch -q fix/1-x
+  mkdir -p .githooks scripts .claude/hooks
+  cp "$raiz/.githooks/pre-push" .githooks/ 2> /dev/null
+  cp "$raiz/scripts/activar-hooks" scripts/ 2> /dev/null
+  cp "$raiz/.claude/hooks/proteger-git.sh" .claude/hooks/
+  printf '.githooks/\n.husky/\nscripts/\n.claude/\n*.md\n*.sh\n' >> .git/info/exclude
+) > /dev/null 2>&1
+cp -R "$base" "$tmp/sin-activar"
+(cd "$base/clon" && bash scripts/activar-hooks) > /dev/null 2>&1
+
+clon=""
+nuevo() { # [plantilla]: copia limpia para un caso
+  rm -rf "$tmp/caso"
+  cp -R "${1:-$base}" "$tmp/caso"
+  clon="$tmp/caso/clon"
+}
+ref_remoto() { git --git-dir="$tmp/caso/remoto.git" rev-parse -q --verify "$1" 2> /dev/null; }
+
+# Ejecuta de verdad el comando (llega por stdin) y mira qué pasó en el remoto.
+caso() { # permite|bloquea, nombre, ref remoto
+  local esperado="$1" nombre="$2" ref="$3" cmd antes despues salida rc bien=no
+  cmd="$(cat)"
+  nuevo
+  antes="$(ref_remoto "$ref")"
+  salida="$(cd "$clon" && bash -c "$cmd" 2>&1)"
+  rc=$?
+  despues="$(ref_remoto "$ref")"
+  if [ "$esperado" = permite ]; then
+    [ "$rc" -eq 0 ] && [ "$antes" != "$despues" ] && bien=si
+  else
+    [ "$rc" -ne 0 ] && [ "$antes" = "$despues" ] && [[ "$salida" == *"Bloqueado por pre-push"* ]] && bien=si
+  fi
+  if [ "$bien" = si ]; then ok "$esperado: $nombre"; else falla "$esperado: $nombre (código $rc)" "$salida"; fi
+}
+
+rama=refs/heads/fix/1-x
+main=refs/heads/main
+
+# Casos del issue: texto que menciona push y main junto a un push legítimo.
+read -r -d '' C1 <<'CASO' || true
+git push -u origin fix/1-x
+CASO
+read -r -d '' C2 <<'CASO' || true
+cat > cuerpo.md <<'EOF'
+Simulación de los comandos git de la skill:
+A) main estaba roto al nacer la rama
+Se vuelve a correr el check después del push
+EOF
+git push -u origin fix/1-x
+CASO
+read -r -d '' C3 <<'CASO' || true
+cat > cuerpo.md <<'EOF'
+Simulación de los comandos de la skill:
+A) main estaba roto al nacer la rama
+Se vuelve a correr el check después del push
+EOF
+git push -u origin fix/1-x
+CASO
+read -r -d '' C4 <<'CASO' || true
+git commit -q --allow-empty -m "no hacer push a main nunca" && git push -u origin fix/1-x
+CASO
+read -r -d '' C5 <<'CASO' || true
+cat > cuerpo.md <<'EOF'
+## Cómo se probó
+- Simulación en un repo temporal de los comandos git de la skill:
+
+```text
+A) main estaba roto al nacer la rama y ya se arregló
+  main: ROJO, si se detiene en main: hook=0
+```
+
+## Pendiente
+- El hook puede bloquear un push legítimo cuando el texto menciona push y `main`.
+
+## Después del merge
+Desde `main` actualizado: `git tag -a v1.0.1 -m "ciclo"` y `git push origin v1.0.1`.
+EOF
+git push -u origin fix/1-x
+CASO
+
+echo "pre-push: permitidos"
+caso permite "issue 1, push de la rama" "$rama" <<< "$C1"
+caso permite "issue 2, heredoc que menciona git, main y push" "$rama" <<< "$C2"
+caso permite "issue 3, el mismo heredoc sin 'git'" "$rama" <<< "$C3"
+caso permite "issue 4, mensaje de commit que menciona push a main" "$rama" <<< "$C4"
+caso permite "issue 5, cuerpo de PR en un heredoc" "$rama" <<< "$C5"
+caso permite "cuerpo en \"\$(cat <<EOF)\"" "$rama" <<'CASO'
+: --body "$(cat <<'EOF'
+Nunca: git push --force origin main
+EOF
+)" && git push -u origin fix/1-x
+CASO
+caso permite "comillas simples que dicen push forzado a main" "$rama" <<'CASO'
+git commit -q --allow-empty -m 'bloquear git push --force origin main' && git push origin fix/1-x
+CASO
+caso permite "rama feat/main-menu" refs/heads/feat/main-menu <<'CASO'
+git switch -q -c feat/main-menu && git push -u origin feat/main-menu
+CASO
+caso permite "rama maintenance" refs/heads/maintenance <<'CASO'
+git switch -q -c maintenance && git push -u origin maintenance
+CASO
+caso permite "comentario que menciona main" "$rama" <<'CASO'
+git push origin fix/1-x # no a main
+CASO
+caso permite "continuación de línea" "$rama" <<'CASO'
+git push -u \
+  origin fix/1-x
+CASO
+caso permite "--force que es fast-forward" "$rama" <<'CASO'
+git push --force origin fix/1-x
+CASO
+caso permite "borrar una rama de issue" "$rama" <<'CASO'
+git push origin --delete fix/1-x
+CASO
+caso permite "tag anotado nuevo" refs/tags/v1.1.0 <<'CASO'
+git tag -a v1.1.0 -m release && git push origin v1.1.0
+CASO
+caso permite "tag nuevo estando en main" refs/tags/v1.2.0 <<'CASO'
+git switch -q main && git tag v1.2.0 && git push origin v1.2.0
+CASO
+
+echo "pre-push: push a main o master"
+caso bloquea "origin main" "$main" <<'CASO'
+git push origin main
+CASO
+caso bloquea "origin master" refs/heads/master <<'CASO'
+git push origin master
+CASO
+caso bloquea "HEAD:main" "$main" <<'CASO'
+git push origin HEAD:main
+CASO
+caso bloquea "rama:refs/heads/main" "$main" <<'CASO'
+git push origin fix/1-x:refs/heads/main
+CASO
+caso bloquea "borrar main" "$main" <<'CASO'
+git push origin :main
+CASO
+caso bloquea "main entre comillas" "$main" <<'CASO'
+git push origin "main"
+CASO
+caso bloquea "--all" "$main" <<'CASO'
+git push --all origin
+CASO
+caso bloquea "--mirror" "$main" <<'CASO'
+git push --mirror origin
+CASO
+caso bloquea "encadenado con add y commit" "$main" <<'CASO'
+git add -A && git commit -q --allow-empty -m x && git push origin HEAD:main
+CASO
+caso bloquea "varias líneas tras un heredoc" "$main" <<'CASO'
+cat > cuerpo.md <<'EOF'
+texto
+EOF
+git push origin HEAD:main
+CASO
+caso bloquea "tras \"\$(cat <<EOF)\"" "$main" <<'CASO'
+: "$(cat <<'EOF'
+texto
+EOF
+)" && git push origin HEAD:main
+CASO
+caso bloquea "cd y punto y coma" "$main" <<'CASO'
+mkdir sub; cd sub; git push origin HEAD:main
+CASO
+caso bloquea "git -C" "$main" <<'CASO'
+cd .. && git -C clon push origin HEAD:main
+CASO
+caso bloquea "env delante" "$main" <<'CASO'
+env GIT_TRACE=0 git push origin HEAD:main
+CASO
+caso bloquea "bash -c" "$main" <<'CASO'
+bash -c "git push origin HEAD:main"
+CASO
+caso bloquea "eval" "$main" <<'CASO'
+eval "git push origin HEAD:main"
+CASO
+caso bloquea "sustitución \$()" "$main" <<'CASO'
+x="$(git push origin HEAD:main)"
+CASO
+caso bloquea "comillas invertidas" "$main" <<'CASO'
+x=`git push origin HEAD:main`
+CASO
+caso bloquea "push dentro de un script" "$main" <<'CASO'
+echo 'git push origin HEAD:main' > publicar.sh && bash publicar.sh
+CASO
+caso bloquea "alias de push" "$main" <<'CASO'
+git config alias.p push && git p origin HEAD:main
+CASO
+caso bloquea "push.default=upstream hacia main" "$main" <<'CASO'
+git switch -q -c seguidora --track origin/main && git commit -q --allow-empty -m x && git -c push.default=upstream push
+CASO
+
+caso bloquea "origen con espacios hacia main" "$main" <<'CASO'
+git commit -q --allow-empty -m "arregla el fallo" && git push origin 'HEAD^{/arregla el fallo}:refs/heads/main'
+CASO
+caso bloquea "origen con espacios que mueve un tag" refs/tags/v1.0.0 <<'CASO'
+git commit -q --allow-empty -m "arregla el fallo" && git push --force origin 'HEAD^{/arregla el fallo}:refs/tags/v1.0.0'
+CASO
+
+echo "pre-push: un agente de Claude Code no sube nada estando en main o master"
+caso permite "agente en su rama" "$rama" <<'CASO'
+export CLAUDECODE=1; git push origin fix/1-x
+CASO
+caso bloquea "agente en main sube otra rama" "$rama" <<'CASO'
+export CLAUDECODE=1; git switch -q main && git push origin fix/1-x
+CASO
+caso bloquea "agente en master sube un tag nuevo" refs/tags/v1.3.0 <<'CASO'
+export CLAUDECODE=1; git switch -q master && git tag v1.3.0 && git push origin v1.3.0
+CASO
+
+echo "pre-push: push forzado"
+# Reescribe el commit que ya está en el remoto.
+reescribe='git reset -q --hard HEAD~1 && git commit -q --amend --allow-empty -m reescrito'
+for forma in "--force origin fix/1-x" "-f origin fix/1-x" "-uf origin fix/1-x" "--force-with-lease origin fix/1-x" "origin +fix/1-x"; do
+  caso bloquea "push $forma" "$rama" <<< "$reescribe && git push $forma"
+done
+
+echo "pre-push: tags que ya existen"
+caso bloquea "mover un tag anotado" refs/tags/v1.0.0 <<'CASO'
+git tag -f -a v1.0.0 -m otro HEAD && git push --force origin v1.0.0
+CASO
+caso bloquea "mover un tag ligero con +" refs/tags/ligero <<'CASO'
+git tag -f ligero HEAD && git push origin +refs/tags/ligero
+CASO
+caso bloquea "mover un tag con --tags --force" refs/tags/v1.0.0 <<'CASO'
+git tag -f -a v1.0.0 -m otro HEAD && git push --force --tags origin
+CASO
+caso bloquea "borrar un tag con :" refs/tags/v1.0.0 <<'CASO'
+git push origin :refs/tags/v1.0.0
+CASO
+caso bloquea "borrar un tag con --delete" refs/tags/ligero <<'CASO'
+git push --delete origin ligero
+CASO
+
+echo "pre-push: clon atrasado"
+nuevo
+(git clone -q "$tmp/caso/remoto.git" "$tmp/caso/otro" && cd "$tmp/caso/otro" && git switch -q fix/1-x &&
+  git commit -q --allow-empty -m ajeno && git push -q origin fix/1-x) > /dev/null 2>&1
+antes="$(ref_remoto "$rama")"
+salida="$(cd "$clon" && git push origin fix/1-x 2>&1)"
+if [ "$antes" = "$(ref_remoto "$rama")" ] && [[ "$salida" == *"git fetch"* && "$salida" != *"push forzado"* ]]; then
+  ok "pide git fetch en vez de hablar de push forzado"
+else
+  falla "pide git fetch en vez de hablar de push forzado" "$salida"
+fi
+
+instalado() { # igual | distinto | ausente: la copia de .git/hooks frente a la versionada
+  if [ ! -e "$clon/.git/hooks/pre-push" ]; then
+    echo ausente
+  elif cmp -s "$clon/.githooks/pre-push" "$clon/.git/hooks/pre-push"; then
+    echo igual
+  else
+    echo distinto
+  fi
+}
+otro_hook() { # archivo, contenido
+  mkdir -p "$(dirname "$1")"
+  printf '#!/usr/bin/env bash\n%s\n' "$2" > "$1"
+  chmod +x "$1"
+}
+
+# --- PreToolUse de Claude Code ----------------------------------------------------
+# Un proyecto que no use Claude Code puede quitar .claude/: entonces no hay qué probar.
+if [ -f "$raiz/.claude/hooks/proteger-git.sh" ]; then
+echo "PreToolUse"
+pretool() { # nombre, código esperado, comando (usa el clon ya preparado)
+  local json="${3//\\/\\\\}" salida rc
+  json="${json//\"/\\\"}"
+  json="${json//$'\n'/\\n}"
+  salida="$(printf '{"cwd":"C:/p/push-service","tool_name":"Bash","tool_input":{"command":"%s","description":"antes del push"}}' "$json" |
+    CLAUDE_PROJECT_DIR="$clon" bash "$clon/.claude/hooks/proteger-git.sh" 2>&1)"
+  rc=$?
+  comprueba "$1" "$2" "$rc" "$salida"
+}
+nuevo
+pretool "en la rama, issue 1" 0 "$C1"
+pretool "en la rama, issue 2" 0 "$C2"
+pretool "en la rama, issue 3" 0 "$C3"
+pretool "en la rama, issue 4" 0 "$C4"
+pretool "en la rama, issue 5" 0 "$C5"
+git -C "$clon" switch -q main
+pretool "en main no bloquea: lo hace el pre-push" 0 'echo "$(date)"'
+nuevo "$tmp/sin-activar"
+pretool "sin instalar, no bloquea" 0 "$C1"
+comprueba "y deja el pre-push instalado" igual "$(instalado)"
+nuevo
+echo '# cambio de esta rama' >> "$clon/.githooks/pre-push"
+pretool "la copia difiere de la versionada: bloquea el push" 2 "$C1"
+comprueba "y no la sobrescribe" distinto "$(instalado)"
+pretool "la copia difiere: deja pasar lo que no es push" 0 'echo "$(date)"'
+nuevo
+otro_hook "$clon/.git/hooks/pre-push" 'exit 0'
+pretool "copia alterada: bloquea el push" 2 "$C1"
+nuevo
+git -C "$clon" config core.hooksPath .husky/_
+pretool "core.hooksPath definido: bloquea el push" 2 "$C1"
+pretool "core.hooksPath definido: deja pasar lo que no es push" 0 'echo "$(date)"'
+nuevo
+rm -f "$clon/.githooks/pre-push"
+pretool "pre-push ausente en la rama: bloquea el push" 2 "$C1"
+fi
+
+# --- Activación ---------------------------------------------------------------------
+echo "activar-hooks"
+activar() { (cd "$clon" && bash scripts/activar-hooks "$@") > "$tmp/salida" 2>&1; echo $?; }
+ruta() { git -C "$clon" config core.hooksPath; }
+explica() { # nombre, texto que debe aparecer en la salida
+  if grep -qF "$2" "$tmp/salida"; then ok "$1"; else falla "$1" "$(cat "$tmp/salida")"; fi
+}
+nuevo "$tmp/sin-activar"
+comprueba "--verificar en un clon nuevo falla" 1 "$(activar --verificar)"
+comprueba "--verificar no instala nada" ausente "$(instalado)"
+comprueba "instala en un clon nuevo" 0 "$(activar)" "$(cat "$tmp/salida")"
+comprueba "la copia es igual a la versionada" igual "$(instalado)"
+comprueba "no define core.hooksPath" "" "$(ruta)"
+comprueba "repetir no falla" 0 "$(activar)"
+echo '# versión nueva' >> "$clon/.githooks/pre-push"
+comprueba "--verificar detecta una copia atrasada" 1 "$(activar --verificar)"
+comprueba "instalar la actualiza" 0 "$(activar)" "$(cat "$tmp/salida")"
+comprueba "y vuelve a ser igual" igual "$(instalado)"
+
+for ajeno in .husky/_ .githooks otra-carpeta; do
+  nuevo "$tmp/sin-activar"
+  git -C "$clon" config core.hooksPath "$ajeno"
+  comprueba "con core.hooksPath=$ajeno falla" 1 "$(activar)"
+  explica "y explica por qué" "git ignoraría .git/hooks"
+  explica "y quién ejecuta el remedio" "en su terminal"
+  comprueba "sin tocar la configuración" "$ajeno" "$(ruta)"
+  comprueba "ni instalar nada" ausente "$(instalado)"
+done
+nuevo
+git -C "$clon" config core.hooksPath .husky/_
+comprueba "core.hooksPath definido anula una copia al día" 1 "$(activar --verificar)"
+
+nuevo "$tmp/sin-activar"
+otro_hook "$clon/.git/hooks/pre-push" 'exit 0'
+comprueba "no sobrescribe un pre-push ajeno" 1 "$(activar)"
+explica "y lo explica" "no lo sobrescribo"
+comprueba "el pre-push ajeno sigue ahí" distinto "$(instalado)"
+nuevo "$tmp/sin-activar"
+otro_hook "$clon/.git/hooks/pre-commit" 'exit 0'
+comprueba "convive con otros hooks de .git/hooks" 0 "$(activar)" "$(cat "$tmp/salida")"
+nuevo "$tmp/sin-activar"
+rm -rf "$clon/.git/hooks"
+: > "$clon/.git/hooks"
+comprueba "si no puede copiar, falla" 1 "$(activar)" "$(cat "$tmp/salida")"
+
+# Extraer una rama no debe hacer que git ejecute los hooks que esa rama traiga.
+nuevo
+otro_hook "$clon/.githooks/post-checkout" ': > ejecutado.md'
+git -C "$clon" switch -q -c rama-ajena
+comprueba "extraer una rama no ejecuta sus hooks" no "$([ -e "$clon/ejecutado.md" ] && echo si || echo no)"
+# Y una rama sin .githooks (anterior a la protección) sigue protegida.
+rm -rf "$clon/.githooks"
+salida="$(cd "$clon" && git push origin HEAD:main 2>&1)"
+if [[ "$salida" == *"Bloqueado por pre-push"* ]]; then
+  ok "una rama sin .githooks sigue protegida"
+else
+  falla "una rama sin .githooks sigue protegida" "$salida"
+fi
+
+# Avisa cuando lo que instala no es el hook de origin/main.
+nuevo
+(cd "$clon" && git add -f .githooks/pre-push && git commit -q -m hook && git update-ref refs/remotes/origin/main HEAD) > /dev/null 2>&1
+activar > /dev/null
+comprueba "con el hook de origin/main no avisa" 0 "$(grep -c 'no es el de origin/main' "$tmp/salida")"
+echo '# cambio de esta rama' >> "$clon/.githooks/pre-push"
+activar > /dev/null
+explica "avisa al instalar un hook distinto al de origin/main" "no es el de origin/main"
+
+# Un proyecto dentro de otro repositorio no puede quedar sin protección en silencio.
+git init -q "$tmp/mono"
+mkdir -p "$tmp/mono/apps/x/scripts" "$tmp/mono/apps/x/.githooks"
+cp "$raiz/scripts/activar-hooks" "$tmp/mono/apps/x/scripts/"
+cp "$raiz/.githooks/pre-push" "$tmp/mono/apps/x/.githooks/"
+(cd "$tmp/mono/apps/x" && bash scripts/activar-hooks) > "$tmp/salida" 2>&1
+comprueba "dentro de otro repositorio falla" 1 "$?" "$(cat "$tmp/salida")"
+explica "y lo explica" "no es la raíz"
+
+mkdir -p "$tmp/sin-git/scripts"
+cp "$raiz/scripts/activar-hooks" "$tmp/sin-git/scripts/" 2> /dev/null
+(cd "$tmp/sin-git" && bash scripts/activar-hooks) > "$tmp/salida" 2>&1
+comprueba "sin repositorio git no falla" 0 "$?" "$(cat "$tmp/salida")"
+
+# --- Bloqueos de Claude Code (guarda de texto: no prueba cómo los aplica) -----------
+if [ -f "$raiz/.claude/settings.json" ]; then
+echo "settings.json"
+for regla in \
+  'Bash(git push *--force*)' 'Bash(git push -f*)' 'Bash(git push * -f*)' 'Bash(git push -uf*)' 'Bash(git push * -uf*)' \
+  'Bash(git -C * push *--force*)' 'Bash(git -C * push * -f*)' \
+  'Bash(git -C * push * main)' 'Bash(git -C * push * master)' 'Bash(git -C * push *:main)' 'Bash(git -C * push *:master)' \
+  'Bash(git push *--no-veri*)' 'Bash(git -C * push *--no-veri*)' 'Bash(git -c * push *--no-veri*)' \
+  'Bash(git -c * -c core.hooksPath*)' 'Bash(git -c * -c core.hookspath*)' 'Bash(git -C * -c core.hookspath*)' \
+  'Bash(git config *core.hooksPath*)' 'Bash(git config *core.hookspath*)' \
+  'Bash(git -c core.hooksPath*)' 'Bash(git -c core.hookspath*)' \
+  'Bash(git -C * config *core.hooksPath*)' 'Bash(git -C * config *core.hookspath*)' 'Bash(git -C * -c core.hooksPath*)' \
+  'Bash(git push *:main)' 'Bash(git push *:master)' 'Bash(git push *heads/main)' 'Bash(git push *heads/master)'; do
+  if grep -qF "\"$regla\"" "$raiz/.claude/settings.json"; then ok "deny $regla"; else falla "falta deny $regla"; fi
+done
+fi
+
+# --- Cuándo scripts/check corre esta prueba ------------------------------------------
+echo "scripts/check"
+sel="$tmp/sel"
+git init -q "$sel"
+mkdir -p "$sel/scripts" "$sel/.githooks" "$sel/.claude/hooks"
+# La copia recorre solo HARNESS: las compuertas del proyecto no se ejecutan aquí,
+# y así no importa cómo estén escritas.
+sed 's/^for gate in .*; do$/for gate in "${HARNESS[@]}"; do/' "$raiz/scripts/check" > "$sel/scripts/check"
+echo 'echo ACTIVAR' > "$sel/scripts/activar-hooks"
+echo 'echo PRUEBA-DE-HOOKS' > "$sel/scripts/probar-hooks"
+echo x > "$sel/.githooks/pre-push"
+echo x > "$sel/.claude/hooks/h.sh"
+echo x > "$sel/.claude/settings.json"
+echo x > "$sel/otro.txt"
+(cd "$sel" && git add -A && git commit -q -m base && git update-ref refs/remotes/origin/main HEAD) > /dev/null 2>&1
+
+selecciona() { # nombre, si|no, preparación, [valor de CI]
+  local salida corre=no
+  (cd "$sel" && git reset -q --hard origin/main && git clean -qfd && eval "$3") > /dev/null 2>&1
+  if [ -n "${4:-}" ]; then
+    salida="$(cd "$sel" && CI="$4" bash scripts/check 2>&1)"
+  else
+    salida="$(cd "$sel" && env -u CI bash scripts/check 2>&1)"
+  fi
+  [[ "$salida" == *PRUEBA-DE-HOOKS$'\n'* ]] && corre=si
+  comprueba "$1" "$2" "$corre" "$salida"
+}
+selecciona "local sin cambios: no corre" no ':'
+selecciona "local con cambios ajenos a los hooks: no corre" no 'echo y > otro.txt'
+selecciona "cambio sin commit en .githooks: corre" si 'echo y > .githooks/pre-push'
+selecciona "commit en .claude/hooks: corre" si 'echo y > .claude/hooks/h.sh && git commit -qam y'
+selecciona "archivo nuevo en .claude/hooks: corre" si 'echo y > .claude/hooks/otro.sh'
+selecciona "cambio en scripts/activar-hooks: corre" si 'echo "echo OTRO" > scripts/activar-hooks'
+selecciona "cambio en scripts/probar-hooks: corre" si 'echo "# y" >> scripts/probar-hooks'
+selecciona "cambio en .claude/settings.json: corre" si 'echo y > .claude/settings.json'
+selecciona "cambio en scripts/check: corre" si 'echo "# y" >> scripts/check'
+selecciona "en la CI sin cambios: corre" si ':' true
+selecciona "sin origin/main: corre" si 'git update-ref -d refs/remotes/origin/main'
+
+echo "probar-hooks: $((total - fallas)) de $total casos pasan."
+[ "$fallas" -eq 0 ]

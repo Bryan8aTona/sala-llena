@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Instala en este clon el hook pre-push versionado, copiándolo a .git/hooks/.
+# Se copia, en vez de apuntar git a .githooks/ con core.hooksPath, para que extraer
+# una rama ajena no haga que git ejecute los hooks que esa rama traiga.
+# Sin argumentos instala o actualiza la copia (así lo corre scripts/check).
+# --verificar: no cambia nada; sale con 0 solo si la copia está al día.
+# --antes-del-push: instala la copia si no hay ninguna y después verifica.
+cd "$(dirname "$0")/.." || exit 1
+
+falla() {
+  printf 'activar-hooks: %s\n' "$@" >&2
+  exit 1
+}
+
+if [ ! -e .git ]; then
+  if git rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+    falla "esta carpeta está dentro de un repositorio git, pero no es la raíz: el pre-push no se instala." \
+      "La protección espera que el proyecto sea la raíz de su repositorio."
+  fi
+  echo "activar-hooks: aquí no hay repositorio git; nada que activar."
+  exit 0
+fi
+
+origen=.githooks/pre-push
+destino="$(git rev-parse --git-common-dir)/hooks/pre-push"
+
+if ruta="$(git config --get core.hooksPath)"; then
+  falla "core.hooksPath está definido ($ruta): git ignoraría .git/hooks y el pre-push no correría." \
+    "El dueño lo quita en su terminal con 'git config --unset core.hooksPath' (con --global si viene de ahí)" \
+    "y pasa a .git/hooks lo que dependiera de él. El agente no puede cambiar esa configuración."
+fi
+[ -f "$origen" ] || falla "falta $origen."
+
+al_dia() { [ -x "$destino" ] && cmp -s "$origen" "$destino"; }
+
+instalar() {
+  al_dia && return 0
+  # Solo se reemplaza una copia anterior de este mismo hook.
+  if [ -e "$destino" ] && ! grep -q '^# hook-versionado: pre-push$' "$destino"; then
+    falla "ya hay un pre-push que no es el de este proyecto ($destino); no lo sobrescribo." \
+      "Integra lo que hace en $origen, o quítalo, y vuelve a correr 'bash scripts/check'."
+  fi
+  mkdir -p "$(dirname "$destino")" && cp "$origen" "$destino" && chmod +x "$destino" ||
+    falla "no pude copiar $origen a $destino."
+  echo "activar-hooks: pre-push instalado en $destino"
+}
+
+# La copia sale de la rama en la que se corre el check: se avisa si no es la de origin/main.
+avisar_si_difiere_de_main() {
+  local en_main
+  # ls-tree y no "origin/main:ruta": Git Bash convierte ese argumento en una ruta de Windows.
+  en_main="$(git ls-tree origin/main -- "$origen" 2> /dev/null | awk '{ print $3 }')"
+  [ -n "$en_main" ] || return 0
+  [ "$en_main" = "$(git hash-object --no-filters "$destino")" ] ||
+    echo "activar-hooks: aviso: el pre-push instalado no es el de origin/main; al volver a main, corre el check."
+}
+
+case "${1:-}" in
+  "")
+    instalar
+    avisar_si_difiere_de_main
+    ;;
+  --verificar | --antes-del-push)
+    if [ "$1" = "--antes-del-push" ] && [ ! -e "$destino" ]; then instalar; fi
+    al_dia || falla "$destino no es igual a $origen. Corre 'bash scripts/check'."
+    ;;
+  *) falla "opción desconocida: $1" ;;
+esac

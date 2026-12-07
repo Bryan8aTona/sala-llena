@@ -1,32 +1,23 @@
 #!/usr/bin/env bash
-# Hook PreToolUse (Bash, solo comandos git push): bloquea push forzado,
-# push a main o master, y cualquier push hecho estando en main o master.
-# Sin jq: extrae el comando del JSON con sed.
+# Hook PreToolUse (Bash). Quien decide qué se puede subir es .githooks/pre-push;
+# este hook solo se asegura, antes de un push, de que la copia que git ejecuta
+# (.git/hooks/pre-push) sea igual a la versionada. La instala si no hay ninguna.
+# El filtro "if" de settings.json no basta para saber si el comando es un push:
+# también dispara el hook con $(), comillas invertidas o $VAR. Por eso en un clon
+# sano nunca bloquea.
 entrada="$(cat)"
-comando="$(printf '%s' "$entrada" | sed -n 's/.*"command"[[:space:]]*:[[:space:]]*"\(\([^"\\]\|\\.\)*\)".*/\1/p')"
-[ -z "$comando" ] && exit 0
 
-tramos="$(printf '%s' "$comando" | grep -oE 'git[[:space:]][^;&|]*push([[:space:]][^;&|]*)?')"
-[ -z "$tramos" ] && exit 0
+cd "${CLAUDE_PROJECT_DIR:-.}" 2> /dev/null &&
+  motivo="$(bash scripts/activar-hooks --antes-del-push 2>&1)" && exit 0
 
-bloquear() {
-  echo "Bloqueado por proteger-git.sh: $1" >&2
-  echo "Trabaja en una rama <tipo>/<número>-<slug> y entrega por PR; el merge lo hace el dueño." >&2
-  exit 2
-}
-
-while IFS= read -r tramo; do
-  if printf '%s' "$tramo" | grep -qE -- '--force|--force-with-lease|[[:space:]]-[a-zA-Z]*f([[:space:]]|$)|[[:space:]]\+[^[:space:]]+'; then
-    bloquear "push forzado."
-  fi
-  if printf '%s' "$tramo" | grep -qE '[[:space:]:](main|master)([[:space:]]|$)'; then
-    bloquear "push a main o master."
-  fi
-done <<< "$tramos"
-
-cd "${CLAUDE_PROJECT_DIR:-.}" 2> /dev/null
-rama="$(git rev-parse --abbrev-ref HEAD 2> /dev/null)"
-if [ "$rama" = "main" ] || [ "$rama" = "master" ]; then
-  bloquear "estás en la rama $rama."
-fi
-exit 0
+# Algo falla: solo entonces se mira el comando, para frenar los push.
+# Los demás campos del JSON (carpeta, descripción) no cuentan; si no se logra
+# aislar el comando, se mira todo.
+comando="$(printf '%s' "$entrada" | sed -nE 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p')"
+case "${comando:-$entrada}" in
+  *push*) ;;
+  *) exit 0 ;;
+esac
+echo "Bloqueado por proteger-git.sh: el hook pre-push no está al día en este clon." >&2
+[ -n "${motivo:-}" ] && echo "$motivo" >&2
+exit 2
