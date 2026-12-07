@@ -1,5 +1,5 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { cliente } from "./cliente";
+import { alExpirarSesion, cliente } from "./cliente";
 import { ErrorApi, errorDeRed, mensajeDeError } from "./errores";
 import type { components } from "./esquema";
 
@@ -34,6 +34,11 @@ export function useSesion() {
         throw new ErrorApi(response.status, mensajeDeError(response.status, error));
       }),
   });
+}
+
+/** Si el servidor dice que la sesión caducó, las rutas protegidas mandan a entrar. */
+export function conectarExpiracion(consultas: QueryClient): void {
+  alExpirarSesion(() => consultas.setQueryData(claveSesion, null));
 }
 
 /** Al cambiar de sesión se borra la caché: nadie ve datos de la cuenta anterior. */

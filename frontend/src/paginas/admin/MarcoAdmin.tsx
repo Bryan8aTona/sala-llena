@@ -43,7 +43,9 @@ export function NoEncontrada() {
   return (
     <>
       <h1>No encontramos esta página</h1>
-      <Link to="/admin">Volver al inicio</Link>
+      <Link className="enlace-tactil" to="/admin">
+        Volver al inicio
+      </Link>
     </>
   );
 }

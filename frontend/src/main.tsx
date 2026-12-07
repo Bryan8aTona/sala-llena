@@ -3,8 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import { App } from "./App";
-import { alExpirarSesion } from "./api/cliente";
-import { claveSesion } from "./api/sesion";
+import { conectarExpiracion } from "./api/sesion";
 import "./estilos/base.css";
 
 const raiz = document.getElementById("root");
@@ -13,8 +12,7 @@ if (!raiz) {
 }
 
 const consultas = new QueryClient();
-// Si el servidor dice que la sesión caducó, las rutas protegidas mandan a entrar.
-alExpirarSesion(() => consultas.setQueryData(claveSesion, null));
+conectarExpiracion(consultas);
 
 createRoot(raiz).render(
   <StrictMode>

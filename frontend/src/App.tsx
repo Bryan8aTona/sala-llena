@@ -7,7 +7,9 @@ function Portada() {
   return (
     <main>
       <h1>Sala llena</h1>
-      <Link to="/admin">Administrar mis eventos</Link>
+      <Link className="enlace-tactil" to="/admin">
+        Administrar mis eventos
+      </Link>
     </main>
   );
 }
@@ -23,7 +25,14 @@ export function App() {
           <Route path="*" element={<NoEncontrada />} />
         </Route>
       </Route>
-      <Route path="*" element={<NoEncontrada />} />
+      <Route
+        path="*"
+        element={
+          <main>
+            <NoEncontrada />
+          </main>
+        }
+      />
     </Routes>
   );
 }

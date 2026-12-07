@@ -10,6 +10,6 @@ def test_local_confia_en_el_origen_de_vite() -> None:
     assert "http://127.0.0.1:5173" in local.CSRF_TRUSTED_ORIGINS
 
 
-def test_produccion_y_pruebas_no_confian_en_origenes_de_desarrollo() -> None:
+def test_la_base_no_confia_en_origenes_de_desarrollo() -> None:
     base = importlib.import_module("config.settings.base")
     assert not getattr(base, "CSRF_TRUSTED_ORIGINS", [])

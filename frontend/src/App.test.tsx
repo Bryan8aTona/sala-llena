@@ -13,4 +13,9 @@ test("la portada muestra el nombre de la aplicación", () => {
     </QueryClientProvider>,
   );
   expect(screen.getByRole("heading", { name: "Sala llena" })).toBeDefined();
+  expect(
+    screen
+      .getByRole("link", { name: "Administrar mis eventos" })
+      .classList.contains("enlace-tactil"),
+  ).toBe(true);
 });

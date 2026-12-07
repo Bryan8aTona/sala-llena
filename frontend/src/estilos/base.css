@@ -38,6 +38,14 @@ a {
   font: inherit;
 }
 
+/* Enlaces sueltos con zona táctil de 44 px (RNF-5). */
+.enlace-tactil {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--zona-tactil);
+  min-width: var(--zona-tactil);
+}
+
 :focus-visible {
   outline: 3px solid var(--color-acento);
   outline-offset: 2px;

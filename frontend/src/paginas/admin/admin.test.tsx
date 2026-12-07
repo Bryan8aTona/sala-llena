@@ -3,6 +3,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../../App";
+import { alExpirarSesion, cliente } from "../../api/cliente";
+import { conectarExpiracion } from "../../api/sesion";
 import { ponerCookieCsrf, servidorFalso } from "../../pruebas/servidor";
 
 const ANA = { usuario: "ana", nombre: "Ana" };
@@ -11,18 +13,20 @@ const SIN_SESION = { status: 401, cuerpo: { detail: "Inicia sesión para continu
 afterEach(() => {
   vi.unstubAllGlobals();
   ponerCookieCsrf(null);
+  alExpirarSesion(null);
 });
 
-function abrir(ruta: string) {
+function abrir(ruta: string | { pathname: string; state: unknown }) {
   ponerCookieCsrf("token");
-  const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const consultas = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={cliente}>
+    <QueryClientProvider client={consultas}>
       <MemoryRouter initialEntries={[ruta]}>
         <App />
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return consultas;
 }
 
 const campos = () => ({
@@ -153,4 +157,77 @@ test("un fallo al consultar la sesión ofrece reintentar, no manda a entrar", as
   abrir("/admin");
   expect(await screen.findByRole("button", { name: "Reintentar" })).toBeDefined();
   await waitFor(() => expect(screen.queryByRole("heading", { name: "Entrar" })).toBeNull());
+});
+
+test("cerrar sesión con 403 muestra el error en español y conserva la sesión", async () => {
+  servidorFalso({
+    "GET /api/admin/sesion/": { status: 200, cuerpo: ANA },
+    "DELETE /api/admin/sesion/": {
+      status: 403,
+      cuerpo: {
+        detail: "No pudimos verificar tu petición. Recarga la página e inténtalo de nuevo.",
+      },
+    },
+  });
+  abrir("/admin");
+  fireEvent.click(await screen.findByRole("button", { name: "Cerrar sesión" }));
+  const alerta = await screen.findByRole("alert");
+  expect(alerta.textContent).toBe(
+    "No pudimos verificar tu petición. Recarga la página e inténtalo de nuevo.",
+  );
+  expect(screen.getByRole("button", { name: "Cerrar sesión" })).toBeDefined();
+});
+
+test("cerrar sesión con un fallo de red muestra el mensaje de conexión", async () => {
+  servidorFalso({ "GET /api/admin/sesion/": { status: 200, cuerpo: ANA } });
+  abrir("/admin");
+  const boton = await screen.findByRole("button", { name: "Cerrar sesión" });
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+  fireEvent.click(boton);
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "No pudimos conectar. Revisa tu conexión e inténtalo de nuevo.",
+  );
+});
+
+test("cerrar sesión con 401 (la sesión ya no existía) también regresa a entrar", async () => {
+  servidorFalso({
+    "GET /api/admin/sesion/": { status: 200, cuerpo: ANA },
+    "DELETE /api/admin/sesion/": SIN_SESION,
+  });
+  abrir("/admin");
+  fireEvent.click(await screen.findByRole("button", { name: "Cerrar sesión" }));
+  expect(await screen.findByRole("heading", { name: "Entrar" })).toBeDefined();
+});
+
+// Sin redirecciones abiertas: solo se vuelve a rutas internas de administración.
+test.each(["https://otro.sitio/", "//otro.sitio", "/admin/entrar", "/cualquier-cosa", 42])(
+  "con sesión, el destino %s no se respeta y cae en /admin",
+  async (desde) => {
+    servidorFalso({ "GET /api/admin/sesion/": { status: 200, cuerpo: ANA } });
+    abrir({ pathname: "/admin/entrar", state: { desde } });
+    expect(await screen.findByRole("heading", { name: "Tus eventos" })).toBeDefined();
+  },
+);
+
+// Con `staleTime` infinito, este 401 es la única vía para que una sesión caducada lleve a entrar.
+test("un 401 en otra ruta de administración expira la sesión y lleva a entrar", async () => {
+  servidorFalso({
+    "GET /api/admin/sesion/": { status: 200, cuerpo: ANA },
+    "GET /api/admin/eventos/": SIN_SESION,
+  });
+  const consultas = abrir("/admin");
+  await screen.findByRole("heading", { name: "Tus eventos" });
+  conectarExpiracion(consultas);
+  // Todavía no hay otras rutas en el contrato; el cast se quita cuando #14 las agregue.
+  await cliente.GET("/api/admin/eventos/" as never);
+  expect(await screen.findByRole("heading", { name: "Entrar" })).toBeDefined();
+});
+
+// RNF-5: toda la interfaz con zonas táctiles de 44 px, incluidos los enlaces sueltos.
+test("la página no encontrada tiene <main> y un enlace con zona táctil", async () => {
+  servidorFalso({ "GET /api/admin/sesion/": SIN_SESION });
+  abrir("/ruta-que-no-existe");
+  const enlace = await screen.findByRole("link", { name: "Volver al inicio" });
+  expect(screen.getByRole("main")).toBeDefined();
+  expect(enlace.classList.contains("enlace-tactil")).toBe(true);
 });
