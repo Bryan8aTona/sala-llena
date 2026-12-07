@@ -46,7 +46,10 @@
       "Bash(docker compose down -v*)",
       "Bash(docker compose down --volumes*)",
       "Bash(docker volume rm *)",
-      "Bash(docker volume prune*)"
+      "Bash(docker volume prune*)",
+      "Bash(claude plugin install *)",
+      "Bash(claude plugin uninstall *)",
+      "Bash(claude plugin marketplace add *)"
     ]
   },
   "hooks": {
@@ -86,8 +89,15 @@
       }
     ]
   },
+  "extraKnownMarketplaces": {
+    "taller": {
+      "source": { "source": "github", "repo": "Bryan8aTona/taller" },
+      "autoUpdate": true
+    }
+  },
   "enabledPlugins": {
     "frontend-design@claude-plugins-official": true,
-    "security-guidance@claude-plugins-official": true
+    "security-guidance@claude-plugins-official": true,
+    "taller@taller": true
   }
 }

@@ -1,3 +1,8 @@
+# Fin de línea: LF en el árbol de trabajo en todos los sistemas.
+# Con solo `text=auto`, en Windows con core.autocrlf=true el checkout queda en CRLF
+# y Biome (formato) falla en local aunque pase en la CI (Linux, LF).
+# `eol=lf` fija LF al hacer checkout sin importar core.autocrlf.
+# Si se agrega un .bat o .cmd, debe llevar su propia línea `*.bat text eol=crlf`.
 * text=auto eol=lf
 *.sh text eol=lf
 scripts/* text eol=lf

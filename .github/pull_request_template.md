@@ -4,11 +4,17 @@ Closes #N
 - [cambio 1]
 
 ## Cómo se probó
+Lo que corre la CI: resumen con cifras; la CI en verde en este PR es la prueba.
 - Línea base: [scripts/check en verde antes de empezar | qué fallaba y dónde se reportó]
-- scripts/check: [resumen de la salida]
-- E2E: [prueba que cubre la spec | no aplica]
-- /verify: [resultado | no aplica]
+- scripts/check: [resumen con cifras, ej. lint 0 errores, 142 pruebas pasan]
+- E2E en CI: [prueba que cubre la spec, con cifras | no aplica]
+
+Lo que la CI no corre: salida literal de terminal o capturas.
+- Pruebas manuales y E2E fuera de CI: [salida literal | no aplica]
+- /verify: [salida literal | no aplica]
 - Capturas: [si hay interfaz]
+
+Revisión:
 - Revisor (spec): [hallazgos y cómo se resolvieron | sin hallazgos | no aplica en S]
 - /code-review: [hallazgos y cómo se resolvieron | sin hallazgos]
 - /security-review: [resultado | no aplica]
