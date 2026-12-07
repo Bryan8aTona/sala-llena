@@ -1,0 +1,44 @@
+:root {
+  --color-texto: #1b1b1f;
+  --color-texto-suave: #555560;
+  --color-fondo: #f6f6f8;
+  --color-superficie: #ffffff;
+  --color-borde: #8a8a96;
+  --color-acento: #4338ca;
+  --color-acento-texto: #ffffff;
+  --color-error: #a11a1a;
+  --color-error-fondo: #fdecec;
+  --espacio: 1rem;
+  --radio: 0.5rem;
+  --zona-tactil: 2.75rem; /* 44 px (RNF-5) */
+  font-family: system-ui, sans-serif;
+  color: var(--color-texto);
+  background: var(--color-fondo);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+h1 {
+  font-size: 1.5rem;
+  margin: 0 0 var(--espacio);
+}
+
+button,
+input,
+a {
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-acento);
+  outline-offset: 2px;
+}

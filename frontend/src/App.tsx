@@ -1,7 +1,29 @@
-export function App() {
+import { Link, Route, Routes } from "react-router";
+import { RutaProtegida } from "./componentes/RutaProtegida";
+import { Entrar } from "./paginas/admin/Entrar";
+import { InicioAdmin, MarcoAdmin, NoEncontrada } from "./paginas/admin/MarcoAdmin";
+
+function Portada() {
   return (
     <main>
       <h1>Sala llena</h1>
+      <Link to="/admin">Administrar mis eventos</Link>
     </main>
+  );
+}
+
+export function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<Portada />} />
+      <Route path="/admin/entrar" element={<Entrar />} />
+      <Route path="/admin" element={<RutaProtegida />}>
+        <Route element={<MarcoAdmin />}>
+          <Route index element={<InicioAdmin />} />
+          <Route path="*" element={<NoEncontrada />} />
+        </Route>
+      </Route>
+      <Route path="*" element={<NoEncontrada />} />
+    </Routes>
   );
 }

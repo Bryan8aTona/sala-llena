@@ -1,0 +1,15 @@
+.estado {
+  padding: var(--espacio);
+  max-width: 100%;
+}
+
+.boton {
+  min-height: var(--zona-tactil);
+  min-width: var(--zona-tactil);
+  padding: 0 var(--espacio);
+  border: 0;
+  border-radius: var(--radio);
+  background: var(--color-acento);
+  color: var(--color-acento-texto);
+  cursor: pointer;
+}
