@@ -38,6 +38,7 @@
       "Edit(./.githooks/**)",
       "Edit(./scripts/activar-hooks)",
       "Edit(./scripts/check)",
+      "Edit(./scripts/probar-hooks)",
       "Edit(./.claude/hooks/**)",
       "Edit(./.claude/settings.json)"
     ],
