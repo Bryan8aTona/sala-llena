@@ -3,6 +3,8 @@
 # - Ignora cambios solo en docs/ o en archivos .md.
 # - No repite el check si el estado del repo no cambió desde el último verde.
 # - Después de 3 bloqueos seguidos devuelve el control al humano con un aviso.
+# - Si el pre-push instalado no es el de origin/main, lo dice siempre: con el check
+#   en verde, en rojo u omitido.
 cat > /dev/null   # consume el JSON de entrada; no se necesita
 cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
 git rev-parse --git-dir > /dev/null 2>&1 || exit 0
@@ -11,6 +13,29 @@ GIT_DIR="$(git rev-parse --git-dir)"
 MARCA_OK="$GIT_DIR/claude-check-ok"
 CONTADOR="$GIT_DIR/claude-check-bloqueos"
 FILTRO='^docs/|\.md$'
+
+# Se consulta después del check, que es quien instala la copia.
+aviso() { [ -f scripts/activar-hooks ] && bash scripts/activar-hooks --avisar 2>&1; }
+
+json_texto() {
+  local t="${1//\\/\\\\}" cr=$'\r' tab=$'\t' nl=$'\n'
+  t="${t//\"/\\\"}"
+  t="${t//$cr/}"
+  t="${t//$tab/\\t}"
+  printf '%s' "${t//$nl/\\n}"
+}
+
+# Deja cerrar el turno; lo que haya que decir (y el aviso) lo ve el humano.
+cerrar() { # [mensaje]
+  local mensaje="${1:-}" del_hook
+  del_hook="$(aviso)"
+  if [ -n "$del_hook" ]; then
+    [ -n "$mensaje" ] && mensaje+=$'\n'
+    mensaje+="$del_hook"
+  fi
+  [ -n "$mensaje" ] && printf '{"systemMessage": "%s"}\n' "$(json_texto "$mensaje")"
+  exit 0
+}
 
 base=""
 for ref in origin/main main; do
@@ -28,7 +53,7 @@ cambios="$( {
 
 if [ -z "$cambios" ]; then
   rm -f "$CONTADOR"
-  exit 0
+  cerrar
 fi
 
 estado="$( {
@@ -41,25 +66,26 @@ estado="$( {
 
 if [ -f "$MARCA_OK" ] && [ "$(cat "$MARCA_OK")" = "$estado" ]; then
   rm -f "$CONTADOR"
-  exit 0
+  cerrar
 fi
 
 salida="$(bash scripts/check 2>&1)"
 if [ $? -eq 0 ]; then
   echo "$estado" > "$MARCA_OK"
   rm -f "$CONTADOR"
-  exit 0
+  cerrar
 fi
 
 n=$(( $(cat "$CONTADOR" 2> /dev/null || echo 0) + 1 ))
 echo "$n" > "$CONTADOR"
 if [ "$n" -gt 3 ]; then
   rm -f "$CONTADOR"
-  echo '{"systemMessage": "scripts/check sigue en rojo tras 3 intentos. Revisa el error y decide: corregirlo tú, dar una pista o partir el issue."}'
-  exit 0
+  cerrar "scripts/check sigue en rojo tras 3 intentos. Revisa el error y decide: corregirlo tú, dar una pista o partir el issue."
 fi
 
+# El aviso va primero: del check solo se muestran las últimas líneas.
 {
+  aviso
   echo "scripts/check falla (bloqueo $n de 3). Corrige antes de terminar el turno:"
   echo "$salida" | tail -n 40
 } >&2

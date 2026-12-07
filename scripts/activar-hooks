@@ -5,6 +5,7 @@
 # Sin argumentos instala o actualiza la copia (así lo corre scripts/check).
 # --verificar: no cambia nada; sale con 0 solo si la copia está al día.
 # --antes-del-push: instala la copia si no hay ninguna y después verifica.
+# --avisar: no cambia nada; avisa si la copia no es la de origin/main (hook de cierre).
 cd "$(dirname "$0")/.." || exit 1
 
 falla() {
@@ -48,11 +49,17 @@ instalar() {
 # La copia sale de la rama en la que se corre el check: se avisa si no es la de origin/main.
 avisar_si_difiere_de_main() {
   local en_main
+  # Sin origin/main (antes del primer push) no se dice nada: instalar el hook lo impediría.
+  git rev-parse --verify --quiet origin/main > /dev/null || return 0
+  if [ ! -x "$destino" ]; then
+    echo "activar-hooks: aviso: no hay pre-push instalado en este clon; corre 'bash scripts/check'."
+    return 0
+  fi
   # ls-tree y no "origin/main:ruta": Git Bash convierte ese argumento en una ruta de Windows.
   en_main="$(git ls-tree origin/main -- "$origen" 2> /dev/null | awk '{ print $3 }')"
   [ -n "$en_main" ] || return 0
   [ "$en_main" = "$(git hash-object --no-filters "$destino")" ] ||
-    echo "activar-hooks: aviso: el pre-push instalado no es el de origin/main; al volver a main, corre el check."
+    echo "activar-hooks: aviso: el pre-push instalado no es el de origin/main; para restaurarlo: git switch main && git pull && bash scripts/check"
 }
 
 case "${1:-}" in
@@ -64,5 +71,6 @@ case "${1:-}" in
     if [ "$1" = "--antes-del-push" ] && [ ! -e "$destino" ]; then instalar; fi
     al_dia || falla "$destino no es igual a $origen. Corre 'bash scripts/check'."
     ;;
+  --avisar) avisar_si_difiere_de_main ;;
   *) falla "opción desconocida: $1" ;;
 esac

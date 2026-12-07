@@ -433,6 +433,115 @@ cp "$raiz/scripts/activar-hooks" "$tmp/sin-git/scripts/" 2> /dev/null
 (cd "$tmp/sin-git" && bash scripts/activar-hooks) > "$tmp/salida" 2>&1
 comprueba "sin repositorio git no falla" 0 "$?" "$(cat "$tmp/salida")"
 
+# Sin copia instalada, --avisar lo dice y no instala nada.
+nuevo "$tmp/sin-activar"
+(cd "$clon" && git add -f .githooks/pre-push && git commit -q -m hook && git update-ref refs/remotes/origin/main HEAD) > /dev/null 2>&1
+comprueba "--avisar sin copia instalada no falla" 0 "$(activar --avisar)" "$(cat "$tmp/salida")"
+explica "y avisa que no hay pre-push" "no hay pre-push instalado"
+comprueba "y no instala nada" ausente "$(instalado)"
+# origin/main existe pero todavía no trae el hook: igual falta la copia.
+nuevo "$tmp/sin-activar"
+activar --avisar > /dev/null
+explica "avisa que falta aunque origin/main no traiga el hook" "no hay pre-push instalado"
+# Antes del primer push no se avisa: correr el check instalaría el hook y lo impediría.
+git -C "$clon" update-ref -d refs/remotes/origin/main
+activar --avisar > /dev/null
+comprueba "sin origin/main no avisa" "" "$(cat "$tmp/salida")"
+
+# --- Aviso al cerrar el turno (hook Stop) --------------------------------------------
+if [ -f "$raiz/.claude/hooks/verificar-al-terminar.sh" ]; then
+echo "Stop"
+cierre="$tmp/cierre"
+git init -q "$cierre"
+mkdir -p "$cierre/.githooks" "$cierre/scripts" "$cierre/.claude/hooks" "$cierre/docs"
+cp "$raiz/.githooks/pre-push" "$cierre/.githooks/"
+cp "$raiz/scripts/activar-hooks" "$cierre/scripts/"
+cp "$raiz/.claude/hooks/verificar-al-terminar.sh" "$cierre/.claude/hooks/"
+# Check falso: como el real, activar-hooks sale primero; después va más salida de la
+# que el hook muestra cuando el check falla.
+cat > "$cierre/scripts/check" <<'CHECK'
+bash scripts/activar-hooks
+for i in $(seq 1 60); do echo "linea $i"; done
+exit "$(cat .git/check-rc)"
+CHECK
+echo x > "$cierre/app.txt"
+(cd "$cierre" && git add -A && git commit -q -m base && git update-ref refs/remotes/origin/main HEAD &&
+  bash scripts/activar-hooks) > /dev/null 2>&1
+cp -R "$cierre" "$tmp/cierre-limpio"
+
+# Deja el repo con la copia instalada igual o distinta a la de origin/main.
+prepara() { # igual|distinto, codigo|docs, código de salida del check
+  rm -rf "$cierre"
+  cp -R "$tmp/cierre-limpio" "$cierre"
+  # "distinto": la copia viene de otra rama y no se ha vuelto a correr el check.
+  [ "$1" = distinto ] && echo '# de otra rama' >> "$cierre/.git/hooks/pre-push"
+  if [ "$2" = codigo ]; then echo y > "$cierre/app.txt"; else echo y > "$cierre/docs/nota.md"; fi
+  echo "$3" > "$cierre/.git/check-rc"
+}
+# Con el check real, correrlo reinstalaría la copia: aquí se simula que el aviso
+# persiste dejando en la rama un hook distinto al de main.
+rama_con_otro_hook() {
+  echo '# de esta rama' >> "$cierre/.githooks/pre-push"
+}
+cerrar() { # deja stdout en $tmp/out y stderr en $tmp/err; imprime el código
+  printf '{}' | CLAUDE_PROJECT_DIR="$cierre" bash "$cierre/.claude/hooks/verificar-al-terminar.sh" \
+    > "$tmp/out" 2> "$tmp/err"
+  echo $?
+}
+todo() { cat "$tmp/out" "$tmp/err"; }
+# Ni el aviso ni un error de activar-hooks; y al cerrar el turno, stdout vacío.
+sin_aviso() {
+  comprueba "$1" 0 "$(todo | grep -c 'activar-hooks')" "$(todo)"
+  comprueba "ni escribe en stdout" "" "$(cat "$tmp/out")"
+}
+en_mensaje() { # nombre, texto: debe salir como systemMessage en stdout
+  if grep -q '^{"systemMessage": ".*'"$2"'.*"}$' "$tmp/out" && [ "$(wc -l < "$tmp/out")" -le 1 ]; then
+    ok "$1"
+  else
+    falla "$1" "$(todo)"
+  fi
+}
+en_error() { # nombre, texto: debe salir en stderr
+  if grep -qF "$2" "$tmp/err"; then ok "$1"; else falla "$1" "$(todo)"; fi
+}
+distinto='no es el de origin/main'
+
+prepara igual codigo 0
+comprueba "igual a main, check en verde: cierra" 0 "$(cerrar)" "$(todo)"
+sin_aviso "y no avisa"
+prepara igual codigo 1
+comprueba "igual a main, check en rojo: bloquea" 2 "$(cerrar)" "$(todo)"
+sin_aviso "y no avisa"
+prepara igual docs 0
+comprueba "igual a main, solo docs: cierra" 0 "$(cerrar)" "$(todo)"
+sin_aviso "y no avisa"
+
+prepara distinto codigo 0
+rama_con_otro_hook
+comprueba "distinto, check en verde: cierra" 0 "$(cerrar)" "$(todo)"
+en_mensaje "y muestra el aviso" "$distinto"
+comprueba "distinto, estado ya verificado: cierra" 0 "$(cerrar)" "$(todo)"
+en_mensaje "y muestra el aviso otra vez" "$distinto"
+
+prepara distinto codigo 1
+rama_con_otro_hook
+comprueba "distinto, check en rojo: bloquea" 2 "$(cerrar)" "$(todo)"
+en_error "y el aviso no se pierde en el recorte de la salida" "$distinto"
+cerrar > /dev/null
+cerrar > /dev/null
+comprueba "al cuarto bloqueo devuelve el control" 0 "$(cerrar)" "$(todo)"
+en_mensaje "con el aviso junto al de check en rojo" "3 intentos.*$distinto"
+
+prepara distinto docs 0
+comprueba "distinto, solo docs (check omitido): cierra" 0 "$(cerrar)" "$(todo)"
+en_mensaje "y muestra el aviso" "$distinto"
+
+prepara igual docs 0
+git -C "$cierre" config core.hooksPath 'una "ruta"\rara'
+cerrar > /dev/null
+en_mensaje "con comillas, barras y varias líneas el JSON no se rompe" 'una \\"ruta\\"\\\\rara.*\\n'
+fi
+
 # --- Bloqueos de Claude Code (guarda de texto: no prueba cómo los aplica) -----------
 if [ -f "$raiz/.claude/settings.json" ]; then
 echo "settings.json"
@@ -447,6 +556,14 @@ for regla in \
   'Bash(git -C * config *core.hooksPath*)' 'Bash(git -C * config *core.hookspath*)' 'Bash(git -C * -c core.hooksPath*)' \
   'Bash(git push *:main)' 'Bash(git push *:master)' 'Bash(git push *heads/main)' 'Bash(git push *heads/master)'; do
   if grep -qF "\"$regla\"" "$raiz/.claude/settings.json"; then ok "deny $regla"; else falla "falta deny $regla"; fi
+done
+for regla in 'Edit(./.githooks/**)' 'Edit(./scripts/activar-hooks)' 'Edit(./scripts/check)' \
+  'Edit(./.claude/hooks/**)' 'Edit(./.claude/settings.json)'; do
+  if sed -n '/"ask": \[/,/\]/p' "$raiz/.claude/settings.json" | grep -qF "\"$regla\""; then
+    ok "ask $regla"
+  else
+    falla "falta ask $regla"
+  fi
 done
 fi
 
