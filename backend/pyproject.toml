@@ -31,6 +31,10 @@ select = ["E", "W", "F", "I", "B", "UP", "DJ", "SIM", "RUF"]
 # RUF001-003 marcan como ambiguos caracteres normales del español («», –).
 ignore = ["E501", "RUF001", "RUF002", "RUF003"]
 
+# Las migraciones son código generado por Django.
+[tool.ruff.lint.per-file-ignores]
+"**/migrations/*.py" = ["RUF012"]
+
 [tool.mypy]
 strict = true
 plugins = ["mypy_django_plugin.main", "mypy_drf_plugin.main"]
