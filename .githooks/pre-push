@@ -16,11 +16,11 @@ bloquear() {
 }
 
 # Un agente de Claude Code (exporta CLAUDECODE) no sube nada estando en main o
-# master. El dueño sí: desde ahí publica los tags.
+# master, ni toca tags desde ninguna rama. El dueño sí: desde ahí los publica.
 if [ -n "${CLAUDECODE:-}" ]; then
   rama="$(git rev-parse --abbrev-ref HEAD 2> /dev/null)"
   case "$rama" in
-    main | master) bloquear "estás en la rama $rama (para publicar un tag, usa una terminal fuera de Claude Code)." ;;
+    main | master) bloquear "estás en la rama $rama (si es un tag: los publica el dueño desde su terminal, fuera de Claude Code)." ;;
   esac
 fi
 
@@ -43,6 +43,8 @@ while read -r linea; do
       ;;
     refs/tags/*)
       # Los tags son los releases: se crean, pero no se mueven ni se borran.
+      [ -z "${CLAUDECODE:-}" ] ||
+        bloquear "un agente de Claude Code no publica tags ($ref_remoto): los publica el dueño desde su terminal. Para subir solo tu rama: git push --no-follow-tags origin <rama>"
       es_cero "$oid_remoto" || bloquear "$ref_remoto ya existe en el remoto: no se mueve ni se borra."
       ;;
   esac

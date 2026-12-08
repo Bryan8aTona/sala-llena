@@ -84,7 +84,14 @@
       "Bash(gh repo delete *)",
       "Bash(render deploys *)",
       "Bash(render deploy *)",
-      "Bash(curl *api.render.com/deploy/*)"
+      "Bash(curl *api.render.com/deploy/*)",
+      "Bash(gh release create*)",
+      "Bash(gh release new*)",
+      "Bash(gh release edit*)",
+      "Bash(gh release delete*)",
+      "Bash(gh api *git/refs*)",
+      "Bash(gh api *git/tags*)",
+      "Bash(gh api *releases*)"
     ]
   },
   "hooks": {

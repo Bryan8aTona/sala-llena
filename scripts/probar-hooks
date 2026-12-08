@@ -68,8 +68,8 @@ nuevo() { # [plantilla]: copia limpia para un caso
 ref_remoto() { git --git-dir="$tmp/caso/remoto.git" rev-parse -q --verify "$1" 2> /dev/null; }
 
 # Ejecuta de verdad el comando (llega por stdin) y mira qué pasó en el remoto.
-caso() { # permite|bloquea, nombre, ref remoto
-  local esperado="$1" nombre="$2" ref="$3" cmd antes despues salida rc bien=no
+caso() { # permite|bloquea, nombre, ref remoto, [texto que debe decir al bloquear]
+  local esperado="$1" nombre="$2" ref="$3" texto="${4:-}" cmd antes despues salida rc bien=no
   cmd="$(cat)"
   nuevo
   antes="$(ref_remoto "$ref")"
@@ -79,7 +79,7 @@ caso() { # permite|bloquea, nombre, ref remoto
   if [ "$esperado" = permite ]; then
     [ "$rc" -eq 0 ] && [ "$antes" != "$despues" ] && bien=si
   else
-    [ "$rc" -ne 0 ] && [ "$antes" = "$despues" ] && [[ "$salida" == *"Bloqueado por pre-push"* ]] && bien=si
+    [ "$rc" -ne 0 ] && [ "$antes" = "$despues" ] && [[ "$salida" == *"Bloqueado por pre-push"*"$texto"* ]] && bien=si
   fi
   if [ "$bien" = si ]; then ok "$esperado: $nombre"; else falla "$esperado: $nombre (código $rc)" "$salida"; fi
 }
@@ -248,6 +248,7 @@ caso bloquea "origen con espacios que mueve un tag" refs/tags/v1.0.0 <<'CASO'
 git commit -q --allow-empty -m "arregla el fallo" && git push --force origin 'HEAD^{/arregla el fallo}:refs/tags/v1.0.0'
 CASO
 
+dueno="los publica el dueño desde su terminal"
 echo "pre-push: un agente de Claude Code no sube nada estando en main o master"
 caso permite "agente en su rama" "$rama" <<'CASO'
 export CLAUDECODE=1; git push origin fix/1-x
@@ -255,8 +256,38 @@ CASO
 caso bloquea "agente en main sube otra rama" "$rama" <<'CASO'
 export CLAUDECODE=1; git switch -q main && git push origin fix/1-x
 CASO
-caso bloquea "agente en master sube un tag nuevo" refs/tags/v1.3.0 <<'CASO'
+caso bloquea "agente en master sube un tag nuevo" refs/tags/v1.3.0 "$dueno" <<'CASO'
 export CLAUDECODE=1; git switch -q master && git tag v1.3.0 && git push origin v1.3.0
+CASO
+
+echo "pre-push: un agente de Claude Code no publica tags desde ninguna rama"
+caso bloquea "agente: tag anotado" refs/tags/v1.3.1 "$dueno" <<'CASO'
+export CLAUDECODE=1; git tag -a v1.3.1 -m release && git push origin v1.3.1
+CASO
+caso bloquea "agente: tag ligero con refspec explícito" refs/tags/v1.3.2 "$dueno" <<'CASO'
+export CLAUDECODE=1; git tag v1.3.2 && git push origin refs/tags/v1.3.2:refs/tags/v1.3.2
+CASO
+caso bloquea "agente: tag creado solo en el remoto" refs/tags/v1.3.3 "$dueno" <<'CASO'
+export CLAUDECODE=1; git push origin HEAD:refs/tags/v1.3.3
+CASO
+caso bloquea "agente: --tags" refs/tags/v1.3.4 "$dueno" <<'CASO'
+export CLAUDECODE=1; git tag v1.3.4 && git push --tags origin
+CASO
+caso bloquea "agente: --follow-tags junto a su rama" refs/tags/v1.3.5 "$dueno" <<'CASO'
+export CLAUDECODE=1; git tag -a v1.3.5 -m release && git push --follow-tags origin fix/1-x
+CASO
+caso bloquea "agente: borrar un tag publicado" refs/tags/v1.0.0 "$dueno" <<'CASO'
+export CLAUDECODE=1; git push origin :refs/tags/v1.0.0
+CASO
+caso permite "agente sube su rama con un tag local sin publicar" "$rama" <<'CASO'
+export CLAUDECODE=1; git tag -a v1.3.6 -m release && git push origin fix/1-x
+CASO
+# Con push.followTags, subir la rama arrastra el tag: el rechazo dice cómo seguir, y funciona.
+caso bloquea "agente con push.followTags: dice cómo subir solo la rama" "$rama" "git push --no-follow-tags" <<'CASO'
+export CLAUDECODE=1; git config push.followTags true && git tag -a v1.3.7 -m release && git push origin fix/1-x
+CASO
+caso permite "agente con push.followTags sigue ese remedio" "$rama" <<'CASO'
+export CLAUDECODE=1; git config push.followTags true && git tag -a v1.3.8 -m release && git push --no-follow-tags origin fix/1-x
 CASO
 
 echo "pre-push: push forzado"
@@ -783,7 +814,9 @@ for regla in \
   'Bash(git config *core.hooksPath*)' 'Bash(git config *core.hookspath*)' \
   'Bash(git -c core.hooksPath*)' 'Bash(git -c core.hookspath*)' \
   'Bash(git -C * config *core.hooksPath*)' 'Bash(git -C * config *core.hookspath*)' 'Bash(git -C * -c core.hooksPath*)' \
-  'Bash(git push *:main)' 'Bash(git push *:master)' 'Bash(git push *heads/main)' 'Bash(git push *heads/master)'; do
+  'Bash(git push *:main)' 'Bash(git push *:master)' 'Bash(git push *heads/main)' 'Bash(git push *heads/master)' \
+  'Bash(gh release create*)' 'Bash(gh release new*)' 'Bash(gh release edit*)' 'Bash(gh release delete*)' \
+  'Bash(gh api *git/refs*)' 'Bash(gh api *git/tags*)' 'Bash(gh api *releases*)'; do
   if grep -qF "\"$regla\"" "$raiz/.claude/settings.json"; then ok "deny $regla"; else falla "falta deny $regla"; fi
 done
 for regla in 'Edit(./.githooks/**)' 'Edit(./scripts/activar-hooks)' 'Edit(./scripts/check)' \

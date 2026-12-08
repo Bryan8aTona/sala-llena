@@ -10,14 +10,15 @@ Lo que corre la CI: resumen con cifras; la CI en verde en este PR es la prueba.
 - E2E en CI: [prueba que cubre la spec, con cifras | no aplica]
 
 Lo que la CI no corre: salida literal de terminal o capturas.
-- Pruebas manuales y E2E fuera de CI: [salida literal | no aplica]
-- /verify: [salida literal | no aplica: sin comportamiento observable ni interfaz | no disponible: verificado a mano <qué>, con salida literal o capturas | no corrido: terminó sin resultado; verificado a mano <qué>, con salida literal o capturas]
+- Verificación a mano: [salida literal o capturas | no aplica: <motivo>]
+- E2E fuera de CI: [salida literal | no aplica]
 - Capturas: [si hay interfaz]
 
 Revisión:
-- Revisor (spec): [hallazgos y cómo se resolvieron | sin hallazgos | no aplica en S]
-- /code-review: [hallazgos y cómo se resolvieron | sin hallazgos | no corrido: terminó sin resultado]
-- /security-review: [resultado | no aplica]
+- Revisor (spec): [hallazgos y cómo se resolvieron | sin hallazgos | no corrido: terminó sin resultado | no aplica en S ni M]
+- /code-review: [hallazgos y cómo se resolvieron | sin hallazgos | no corrido: terminó sin resultado | no aplica en S]
+- /security-review: [resultado, sin detallar lo que siga abierto | no aplica]
+- Pendientes de la revisión: [lo no corregido | ninguno] (de seguridad, solo: «hay un pendiente de seguridad, detalle fuera del PR»)
 
 ## Docs
 - [requerimientos, arquitectura o ADR actualizados | sin cambios]

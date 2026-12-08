@@ -34,7 +34,7 @@ Aplicación web para vender lugares de funciones privadas y otros eventos con cu
 ## Límites
 - Siempre: correr `bash scripts/check` antes de dar algo por terminado; en issues, PRs y commits hablar del producto, nunca de la persona.
 - Preguntar antes: agregar una dependencia; cambiar el modelo de datos o una regla de negocio; tocar la CI o `.claude/`.
-- Nunca: push a `main`, merge de un PR, desplegar o migrar producción, leer o editar `.env`, borrar datos (incluidos los volúmenes de Docker). Para lo irreversible, da el comando exacto y deja que lo ejecute el dueño.
+- Nunca: push a `main`, merge de un PR, publicar un tag, desplegar o migrar producción, leer o editar `.env`, borrar datos (incluidos los volúmenes de Docker). Para lo irreversible, da el comando exacto y deja que lo ejecute el dueño.
 
 ## Trampas técnicas
 - `AUTH_USER_MODEL = "sala_llena.Cuenta"` debe definirse junto con la primera migración (ADR 0007): cambiar el modelo de usuario después obliga a rehacer la base.
