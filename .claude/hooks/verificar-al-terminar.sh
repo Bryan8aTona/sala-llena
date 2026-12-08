@@ -8,6 +8,7 @@
 # - Detenerse a preguntar o reportar no es terminar: el agente lo declara con
 #   "--detenerse <motivo>" y el siguiente cierre pasa sin correr el check, con el
 #   motivo a la vista. Vale una vez y solo si el repo no cambió desde que se declaró.
+#   Es solo del agente principal: la marca de un subagente la usaría el cierre de aquel.
 cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
 git rev-parse --git-dir > /dev/null 2>&1 || exit 0
 
@@ -34,9 +35,17 @@ if [ "${1:-}" = "--detenerse" ]; then
     echo "Falta el motivo: bash .claude/hooks/verificar-al-terminar.sh --detenerse 'qué preguntas o reportas' (sin apóstrofos)" >&2
     exit 1
   fi
-  { estado_actual; printf '%s\n' "$motivo"; } > "$DETENIDO"
-  echo "Detención anotada. Cierra el turno ahora, con la pregunta o el reporte y sin tocar más archivos."
-  exit 0
+  # Sin estado, el cierre no reconocería la marca: no se escribe.
+  if estado="$(estado_actual)" && printf '%s\n' "$estado" "$motivo" > "$DETENIDO"; then
+    echo "Detención anotada. Cierra el turno ahora, con la pregunta o el reporte y sin tocar más archivos."
+    exit 0
+  fi
+  # Ni una marca a medias ni la de antes: la usaría el cierre.
+  rm -f "$DETENIDO" 2> /dev/null
+  efecto="el cierre actuará como si no la hubieras declarado"
+  [ -f "$DETENIDO" ] && efecto="la marca anterior sigue ahí y el cierre puede usarla"
+  echo "No se pudo guardar la detención en $DETENIDO: $efecto. Dilo en tu reporte." >&2
+  exit 1
 fi
 
 cat > /dev/null   # consume el JSON de entrada; no se necesita
@@ -80,11 +89,14 @@ for ref in origin/main main; do
   fi
 done
 
-cambios="$( {
-  git diff --name-only HEAD 2> /dev/null
-  git ls-files --others --exclude-standard
-  [ -n "$base" ] && git diff --name-only "$base" HEAD 2> /dev/null
-} | grep -Ev "$FILTRO" | sort -u )"
+# -z por lo mismo que arriba: un nombre escapado no coincide con el filtro.
+# LC_ALL=C: en UTF-8, grep no imprime los nombres que no lo son (Latin-1) y se omitirían.
+# --no-renames: si no, un renombre lista solo el destino y el código pasado a .md se omite.
+cambios="$( export LC_ALL=C; {
+  git diff -z --no-renames --name-only HEAD 2> /dev/null
+  git ls-files -z --others --exclude-standard
+  [ -n "$base" ] && git diff -z --no-renames --name-only "$base" HEAD 2> /dev/null
+} | tr '\0' '\n' | grep -Ev "$FILTRO" | sort -u )"
 
 if [ -z "$cambios" ]; then
   rm -f "$CONTADOR"

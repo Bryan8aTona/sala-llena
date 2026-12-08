@@ -34,19 +34,32 @@ fi
 
 al_dia() { [ -x "$destino" ] && cmp -s "$origen" "$destino"; }
 
+marca='# hook-versionado: pre-push'
+tiene_marca() { grep -qx "$marca" "$1"; }
+distinto() { [ -e "$destino" ] && ! cmp -s "$origen" "$destino"; }
+
 # Hay un pre-push que no es una copia de este hook, ni siquiera una atrasada.
-ajeno() {
-  [ -e "$destino" ] && ! cmp -s "$origen" "$destino" && ! grep -q '^# hook-versionado: pre-push$' "$destino"
+ajeno() { distinto && ! tiene_marca "$destino"; }
+
+# Termina con el remedio cuando la copia instalada no se debe reemplazar.
+revisar_reemplazo() {
+  # Solo se reemplaza una copia anterior de este mismo hook.
+  if ajeno; then
+    falla "ya hay un pre-push que no es el de este proyecto ($destino); no lo sobrescribo." \
+      "El dueño integra en $origen lo que deba conservarse, quita $destino y corre 'bash scripts/check'." \
+      "El agente no lo quita ni lo modifica."
+  fi
+  # Una copia sin la marca pasaría por ajena al volver a una rama que la tiene.
+  if distinto && ! tiene_marca "$origen"; then
+    falla "a $origen le falta la línea '$marca'; no reemplazo $destino." \
+      "Sin esa línea, la copia nueva pasaría por ajena y el check ya no podría actualizarla." \
+      "Restaura la línea en $origen y corre 'bash scripts/check'."
+  fi
 }
 
 instalar() {
   al_dia && return 0
-  # Solo se reemplaza una copia anterior de este mismo hook.
-  if ajeno; then
-    falla "ya hay un pre-push que no es el de este proyecto ($destino); no lo sobrescribo." \
-      "El dueño integra en $origen lo que deba conservarse, quita $destino y vuelve a correr 'bash scripts/check'." \
-      "El agente no lo quita ni lo modifica."
-  fi
+  revisar_reemplazo
   mkdir -p "$(dirname "$destino")" && cp "$origen" "$destino" && chmod +x "$destino" ||
     falla "no pude copiar $origen a $destino."
   echo "activar-hooks: pre-push instalado en $destino"
@@ -80,7 +93,10 @@ case "${1:-}" in
     ;;
   --verificar | --antes-del-push)
     if [ "$1" = "--antes-del-push" ] && [ ! -e "$destino" ]; then instalar; fi
-    al_dia || falla "$destino no es igual a $origen. Corre 'bash scripts/check'."
+    if ! al_dia; then
+      revisar_reemplazo
+      falla "$destino no es igual a $origen. Corre 'bash scripts/check'."
+    fi
     ;;
   --avisar) avisar_si_difiere_de_main ;;
   *) falla "opción desconocida: $1" ;;
