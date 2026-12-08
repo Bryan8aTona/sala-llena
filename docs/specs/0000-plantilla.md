@@ -19,7 +19,6 @@
 - [Prueba o comando que demuestra que la feature funciona completa]
 
 ## Progreso (solo si dura varias sesiones)
-- [x] [Paso terminado]
-- [ ] [Paso pendiente]
+- [ ] [Paso; se marca al terminarlo]
 - Siguiente paso: [qué hace la próxima sesión]
 - Decisiones tomadas en el camino: [...]
