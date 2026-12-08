@@ -309,6 +309,19 @@ otro_hook() { # archivo, contenido
   printf '#!/usr/bin/env bash\n%s\n' "$2" > "$1"
   chmod +x "$1"
 }
+explica() { # nombre, texto que debe aparecer en la salida
+  if grep -qF "$2" "$tmp/salida"; then ok "$1"; else falla "$1" "$(cat "$tmp/salida")"; fi
+}
+# Las dos comprobaciones del mensaje con que se rechaza un pre-push.
+remedio_ajeno() { # contexto
+  explica "$1: el remedio es integrar, quitar y correr el check" \
+    "integra en .githooks/pre-push lo que deba conservarse, quita .git/hooks/pre-push y corre 'bash scripts/check'"
+  explica "$1: y el agente no lo toca" "El agente no lo quita ni lo modifica"
+}
+remedio_atrasada() { # contexto
+  explica "$1: pide correr el check" "Corre 'bash scripts/check'."
+  comprueba "$1: y no la trata como ajena" 0 "$(grep -c 'no es el de este proyecto' "$tmp/salida")" "$(cat "$tmp/salida")"
+}
 
 # --- PreToolUse de Claude Code ----------------------------------------------------
 # Un proyecto que no use Claude Code puede quitar .claude/: entonces no hay qué probar.
@@ -321,6 +334,7 @@ pretool() { # nombre, código esperado, comando (usa el clon ya preparado)
   salida="$(printf '{"cwd":"C:/p/push-service","tool_name":"Bash","tool_input":{"command":"%s","description":"antes del push"}}' "$json" |
     CLAUDE_PROJECT_DIR="$clon" bash "$clon/.claude/hooks/proteger-git.sh" 2>&1)"
   rc=$?
+  printf '%s\n' "$salida" > "$tmp/salida"
   comprueba "$1" "$2" "$rc" "$salida"
 }
 nuevo
@@ -337,11 +351,14 @@ comprueba "y deja el pre-push instalado" igual "$(instalado)"
 nuevo
 echo '# cambio de esta rama' >> "$clon/.githooks/pre-push"
 pretool "la copia difiere de la versionada: bloquea el push" 2 "$C1"
+remedio_atrasada "push con copia atrasada"
 comprueba "y no la sobrescribe" distinto "$(instalado)"
 pretool "la copia difiere: deja pasar lo que no es push" 0 'echo "$(date)"'
 nuevo
 otro_hook "$clon/.git/hooks/pre-push" 'exit 0'
 pretool "copia alterada: bloquea el push" 2 "$C1"
+remedio_ajeno "push con pre-push ajeno"
+comprueba "y no lo sobrescribe" distinto "$(instalado)"
 nuevo
 git -C "$clon" config core.hooksPath .husky/_
 pretool "core.hooksPath definido: bloquea el push" 2 "$C1"
@@ -355,9 +372,6 @@ fi
 echo "activar-hooks"
 activar() { (cd "$clon" && bash scripts/activar-hooks "$@") > "$tmp/salida" 2>&1; echo $?; }
 ruta() { git -C "$clon" config core.hooksPath; }
-explica() { # nombre, texto que debe aparecer en la salida
-  if grep -qF "$2" "$tmp/salida"; then ok "$1"; else falla "$1" "$(cat "$tmp/salida")"; fi
-}
 nuevo "$tmp/sin-activar"
 comprueba "--verificar en un clon nuevo falla" 1 "$(activar --verificar)"
 comprueba "--verificar no instala nada" ausente "$(instalado)"
@@ -367,6 +381,7 @@ comprueba "no define core.hooksPath" "" "$(ruta)"
 comprueba "repetir no falla" 0 "$(activar)"
 echo '# versión nueva' >> "$clon/.githooks/pre-push"
 comprueba "--verificar detecta una copia atrasada" 1 "$(activar --verificar)"
+remedio_atrasada "--verificar con copia atrasada"
 comprueba "instalar la actualiza" 0 "$(activar)" "$(cat "$tmp/salida")"
 comprueba "y vuelve a ser igual" igual "$(instalado)"
 
@@ -388,6 +403,11 @@ otro_hook "$clon/.git/hooks/pre-push" 'exit 0'
 comprueba "no sobrescribe un pre-push ajeno" 1 "$(activar)"
 explica "y lo explica" "no lo sobrescribo"
 comprueba "el pre-push ajeno sigue ahí" distinto "$(instalado)"
+for opcion in --verificar --antes-del-push; do
+  comprueba "$opcion falla con un pre-push ajeno" 1 "$(activar "$opcion")"
+  remedio_ajeno "$opcion"
+  comprueba "$opcion no lo sobrescribe" distinto "$(instalado)"
+done
 nuevo "$tmp/sin-activar"
 otro_hook "$clon/.git/hooks/pre-commit" 'exit 0'
 comprueba "convive con otros hooks de .git/hooks" 0 "$(activar)" "$(cat "$tmp/salida")"
@@ -437,8 +457,7 @@ activar --avisar > /dev/null
 explica "un pre-push ajeno sin permiso de ejecución da el mismo aviso" "no es el de este proyecto"
 # El error del check da el mismo remedio, y seguirlo funciona.
 comprueba "el check falla con el pre-push ajeno" 1 "$(activar)"
-explica "con el remedio para el dueño" "quita .git/hooks/pre-push y vuelve a correr 'bash scripts/check'"
-explica "y sin que el agente lo toque" "El agente no lo quita ni lo modifica"
+remedio_ajeno "check"
 echo '# integrado del hook anterior' >> "$clon/.githooks/pre-push"
 rm "$clon/.git/hooks/pre-push"
 comprueba "integrado y quitado, el check instala" 0 "$(activar)" "$(cat "$tmp/salida")"
@@ -448,9 +467,24 @@ comprueba "y la copia es la versionada" igual "$(instalado)"
 nuevo "$tmp/sin-activar"
 grep -v '^# hook-versionado: pre-push$' "$raiz/.githooks/pre-push" > "$clon/.githooks/pre-push"
 (cd "$clon" && git add -f .githooks/pre-push && git commit -q -m hook && git update-ref refs/remotes/origin/main HEAD) > /dev/null 2>&1
-activar > /dev/null
+comprueba "sin copia previa, un hook sin la marca se instala" 0 "$(activar)" "$(cat "$tmp/salida")"
 activar --avisar > /dev/null
 comprueba "copia igual sin la marca: no avisa" "" "$(cat "$tmp/salida")"
+
+# Una rama que quitó la marca no reemplaza la copia: sin ella, de vuelta en main se
+# tomaría por ajena.
+nuevo
+marcas() { grep -c '^# hook-versionado: pre-push$' "$clon/.git/hooks/pre-push"; }
+grep -v '^# hook-versionado: pre-push$' "$raiz/.githooks/pre-push" > "$clon/.githooks/pre-push"
+comprueba "rama sin la marca: el check falla" 1 "$(activar)" "$(cat "$tmp/salida")"
+explica "y dice qué línea falta" "le falta la línea '# hook-versionado: pre-push'"
+comprueba "y la copia instalada conserva la marca" 1 "$(marcas)"
+comprueba "rama sin la marca: bloquea antes del push" 1 "$(activar --antes-del-push)"
+explica "con el mismo motivo" "le falta la línea '# hook-versionado: pre-push'"
+cp "$raiz/.githooks/pre-push" "$clon/.githooks/pre-push"
+echo '# versión de main' >> "$clon/.githooks/pre-push"
+comprueba "de vuelta en main, el check actualiza sin pasos manuales" 0 "$(activar)" "$(cat "$tmp/salida")"
+comprueba "y la copia es la de main" igual "$(instalado)"
 
 # Un proyecto dentro de otro repositorio no puede quedar sin protección en silencio.
 git init -q "$tmp/mono"
@@ -579,6 +613,53 @@ otro_hook "$cierre/.git/hooks/pre-push" 'exit 0'
 comprueba "pre-push ajeno, check en rojo: bloquea" 2 "$(cerrar)" "$(todo)"
 en_error "y al agente le llega que no lo toque" "El agente no lo quita ni lo modifica"
 
+# git escapa los nombres con acento o eñe: el filtro de docs tiene que verlos tal cual.
+# El check está en rojo, así que cerrar con 0 significa que no corrió.
+con_nombres() { # sin-commit|en-commits, archivo...
+  local donde="$1" f
+  shift
+  rm -rf "$cierre"
+  cp -R "$tmp/cierre-limpio" "$cierre"
+  echo 1 > "$cierre/.git/check-rc"
+  for f in "$@"; do echo y > "$cierre/$f"; done
+  if [ "$donde" = en-commits ]; then
+    (cd "$cierre" && git add -A && git commit -q -m nombres) > /dev/null 2>&1
+    comprueba "los nombres quedan en un commit" "" "$(git -C "$cierre" status --porcelain)"
+  fi
+}
+for donde in sin-commit en-commits; do
+  con_nombres "$donde" docs/diseño.md guía.md
+  comprueba "docs con acento o eñe, $donde: no corre el check" 0 "$(cerrar)" "$(todo)"
+  con_nombres "$donde" código.sh
+  comprueba "código con acento, $donde: corre el check" 2 "$(cerrar)" "$(todo)"
+  con_nombres "$donde" diseño.txt
+  comprueba "código con eñe, $donde: corre el check" 2 "$(cerrar)" "$(todo)"
+done
+# Un documento ya versionado y editado lo lista otra orden de git que uno nuevo.
+con_nombres en-commits docs/diseño.md
+(cd "$cierre" && git update-ref refs/remotes/origin/main HEAD && echo z > docs/diseño.md)
+comprueba "doc con eñe versionado y editado: no corre el check" 0 "$(cerrar)" "$(todo)"
+# Un nombre que no es UTF-8 (Latin-1) no puede desaparecer de la lista. Se versiona
+# desde el índice porque no todos los sistemas de archivos permiten crearlo.
+con_nombres sin-commit
+(cd "$cierre" && printf '100644 %s\tc\363digo.sh\n' "$(git rev-parse HEAD:app.txt)" |
+  git update-index --index-info && git commit -q -m latin1) > /dev/null 2>&1
+comprueba "el nombre que no es UTF-8 queda en un commit" 1 \
+  "$(git -C "$cierre" diff --name-only HEAD~1 HEAD | grep -c 'digo')"
+comprueba "código con nombre que no es UTF-8: corre el check" 2 "$(LC_ALL=C.UTF-8 cerrar)" "$(todo)"
+# Al detectar un renombre, git lista solo el destino: el origen de código no puede perderse.
+for destino in app.md docs/app.sh; do
+  for donde in sin-commit en-commits; do
+    con_nombres en-commits app.sh
+    (cd "$cierre" && git update-ref refs/remotes/origin/main HEAD && git mv app.sh "$destino")
+    if [ "$donde" = en-commits ]; then
+      git -C "$cierre" commit -q -m mover
+      comprueba "el renombre queda en un commit" "" "$(git -C "$cierre" status --porcelain)"
+    fi
+    comprueba "git mv app.sh $destino, $donde: corre el check" 2 "$(cerrar)" "$(todo)"
+  done
+done
+
 prepara igual docs 0
 git -C "$cierre" config core.hooksPath 'una "ruta"\rara'
 cerrar > /dev/null
@@ -646,6 +727,48 @@ rama_con_otro_hook
 detenerse 'dice "A" o B' > /dev/null
 comprueba "detenido y con el hook distinto: cierra" 0 "$(cerrar)" "$(todo)"
 en_mensaje "con el motivo escapado y el aviso" 'dice \\"A\\" o B.*'"$distinto"
+
+# Un directorio en la ruta de la marca impide escribirla.
+prepara igual codigo 1
+mkdir "$cierre/.git/claude-detenido"
+comprueba "si la marca no se puede guardar, falla" 1 "$(detenerse "$motivo")" "$(todo)"
+en_error "y lo dice por stderr" "No se pudo guardar la detención"
+comprueba "sin anunciarla como anotada" 0 "$(todo | grep -c 'Detención anotada')" "$(todo)"
+comprueba "y el cierre sigue bloqueando" 2 "$(cerrar)" "$(todo)"
+
+prepara igual codigo 1
+detenerse "$motivo" > /dev/null
+chmod a-w "$cierre/.git/claude-detenido"
+# Como root se puede escribir igual y no hay fallo que probar.
+if [ ! -w "$cierre/.git/claude-detenido" ]; then
+  comprueba "si no puede reemplazar una marca anterior, falla" 1 "$(detenerse 'otro motivo')" "$(todo)"
+  comprueba "y la anterior no queda para el cierre" 2 "$(cerrar)" "$(todo)"
+fi
+
+# Un rm que no borra: la marca anterior se queda y el mensaje no puede negarlo.
+mkdir "$tmp/sin-rm"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/sin-rm/rm"
+chmod +x "$tmp/sin-rm/rm"
+prepara igual codigo 1
+detenerse "$motivo" > /dev/null
+chmod a-w "$cierre/.git/claude-detenido"
+if [ ! -w "$cierre/.git/claude-detenido" ]; then
+  comprueba "si tampoco puede borrar la anterior, falla" 1 "$(PATH="$tmp/sin-rm:$PATH" detenerse 'otro motivo')" "$(todo)"
+  en_error "y avisa que la anterior sigue activa" "la marca anterior sigue ahí"
+fi
+
+# Sin el estado del repo la marca no sirve: el cierre no la reconocería.
+mkdir "$tmp/sin-estado"
+cat > "$tmp/sin-estado/git" <<GIT
+#!/bin/sh
+[ "\$1 \$2" = "hash-object --stdin" ] && exit 1
+exec "$(command -v git)" "\$@"
+GIT
+chmod +x "$tmp/sin-estado/git"
+prepara igual codigo 1
+comprueba "si no puede calcular el estado, falla" 1 "$(PATH="$tmp/sin-estado:$PATH" detenerse "$motivo")" "$(todo)"
+comprueba "sin anunciarla como anotada" 0 "$(todo | grep -c 'Detención anotada')" "$(todo)"
+comprueba "ni dejar la marca" no "$([ -e "$cierre/.git/claude-detenido" ] && echo si || echo no)"
 fi
 
 # --- Bloqueos de Claude Code (guarda de texto: no prueba cómo los aplica) -----------
