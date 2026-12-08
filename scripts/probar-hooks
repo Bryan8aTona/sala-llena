@@ -583,6 +583,69 @@ prepara igual docs 0
 git -C "$cierre" config core.hooksPath 'una "ruta"\rara'
 cerrar > /dev/null
 en_mensaje "con comillas, barras y varias líneas el JSON no se rompe" 'una \\"ruta\\"\\\\rara.*\\n'
+
+# Detenerse a preguntar o reportar no es dar el trabajo por terminado.
+detenerse() { # [motivo]: como lo corre el agente, desde la raíz; imprime el código
+  (cd "$cierre" && bash .claude/hooks/verificar-al-terminar.sh --detenerse "$@") \
+    < /dev/null > "$tmp/out" 2> "$tmp/err"
+  echo $?
+}
+motivo='falta decidir el redondeo'
+
+prepara igual codigo 1
+comprueba "declarar la detención" 0 "$(detenerse "$motivo")" "$(todo)"
+comprueba "detenido, check en rojo: cierra" 0 "$(cerrar)" "$(todo)"
+en_mensaje "y muestra el motivo, sin dar el trabajo por terminado" "sin dar el trabajo por terminado.*$motivo"
+comprueba "la detención vale una sola vez: bloquea" 2 "$(cerrar)" "$(todo)"
+
+prepara igual codigo 1
+detenerse "$motivo" > /dev/null
+echo z > "$cierre/app.txt"
+comprueba "cambios después de declararla: bloquea" 2 "$(cerrar)" "$(todo)"
+echo y > "$cierre/app.txt"
+comprueba "y la detención descartada no revive" 2 "$(cerrar)" "$(todo)"
+
+# git escapa estos nombres al listarlos: su contenido también cuenta como cambio.
+prepara igual codigo 1
+echo uno > "$cierre/diseño.txt"
+detenerse "$motivo" > /dev/null
+echo dos > "$cierre/diseño.txt"
+comprueba "editar un archivo nuevo con eñe después: bloquea" 2 "$(cerrar)" "$(todo)"
+
+# Un nombre que empieza con guion no se puede tomar como opción de git.
+prepara igual codigo 1
+echo uno > "$cierre/-notas.txt"
+detenerse "$motivo" > /dev/null
+echo dos > "$cierre/-notas.txt"
+comprueba "editar un archivo nuevo que empieza con guion: bloquea" 2 "$(cerrar)" "$(todo)"
+
+prepara igual codigo 1
+comprueba "sin motivo no se declara" 1 "$(detenerse)" "$(todo)"
+comprueba "ni con un motivo en blanco" 1 "$(detenerse '   ')" "$(todo)"
+# Entre comillas dobles, bash ejecutaría lo que el motivo cite.
+en_error "y el ejemplo usa comillas simples" "verificar-al-terminar.sh --detenerse '"
+comprueba "y sigue bloqueado" 2 "$(cerrar)" "$(todo)"
+
+# Una salida con colores pegada en el motivo no debe romper el JSON.
+prepara igual codigo 1
+detenerse $'diseño \e[31mrojo\a' > /dev/null
+cerrar > /dev/null
+en_mensaje "el motivo conserva la eñe y pierde los caracteres de control" 'diseño \[31mrojo'
+comprueba "y no queda ninguno" 0 "$(tr -d '\n' < "$tmp/out" | grep -c '[[:cntrl:]]')" "$(todo)"
+
+prepara igual codigo 1
+cerrar > /dev/null
+cerrar > /dev/null
+detenerse "$motivo" > /dev/null
+cerrar > /dev/null
+comprueba "detenerse reinicia la cuenta de bloqueos" 2 "$(cerrar)" "$(todo)"
+en_error "desde el primero" "bloqueo 1 de 3"
+
+prepara distinto codigo 1
+rama_con_otro_hook
+detenerse 'dice "A" o B' > /dev/null
+comprueba "detenido y con el hook distinto: cierra" 0 "$(cerrar)" "$(todo)"
+en_mensaje "con el motivo escapado y el aviso" 'dice \\"A\\" o B.*'"$distinto"
 fi
 
 # --- Bloqueos de Claude Code (guarda de texto: no prueba cómo los aplica) -----------

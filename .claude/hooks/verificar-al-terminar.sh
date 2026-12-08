@@ -5,14 +5,48 @@
 # - Después de 3 bloqueos seguidos devuelve el control al humano con un aviso.
 # - Si el pre-push instalado no es el de origin/main, lo dice siempre: con el check
 #   en verde, en rojo u omitido.
-cat > /dev/null   # consume el JSON de entrada; no se necesita
+# - Detenerse a preguntar o reportar no es terminar: el agente lo declara con
+#   "--detenerse <motivo>" y el siguiente cierre pasa sin correr el check, con el
+#   motivo a la vista. Vale una vez y solo si el repo no cambió desde que se declaró.
 cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
 git rev-parse --git-dir > /dev/null 2>&1 || exit 0
 
 GIT_DIR="$(git rev-parse --git-dir)"
 MARCA_OK="$GIT_DIR/claude-check-ok"
 CONTADOR="$GIT_DIR/claude-check-bloqueos"
+DETENIDO="$GIT_DIR/claude-detenido"
 FILTRO='^docs/|\.md$'
+
+estado_actual() {
+  {
+    git rev-parse HEAD 2> /dev/null
+    git diff HEAD 2> /dev/null
+    # -z: sin él git escapa los nombres con acentos o eñe y no se pueden leer.
+    git ls-files -z --others --exclude-standard | while IFS= read -r -d '' f; do
+      echo "$f"; git hash-object -- "$f" 2> /dev/null
+    done
+  } | git hash-object --stdin
+}
+
+if [ "${1:-}" = "--detenerse" ]; then
+  motivo="${*:2}"
+  if [ -z "${motivo//[[:space:]]/}" ]; then
+    echo "Falta el motivo: bash .claude/hooks/verificar-al-terminar.sh --detenerse 'qué preguntas o reportas' (sin apóstrofos)" >&2
+    exit 1
+  fi
+  { estado_actual; printf '%s\n' "$motivo"; } > "$DETENIDO"
+  echo "Detención anotada. Cierra el turno ahora, con la pregunta o el reporte y sin tocar más archivos."
+  exit 0
+fi
+
+cat > /dev/null   # consume el JSON de entrada; no se necesita
+
+# La detención declarada se consume en este cierre, se use o no.
+detenido_en="" motivo=""
+if [ -f "$DETENIDO" ]; then
+  { IFS= read -r detenido_en; motivo="$(cat)"; } < "$DETENIDO"
+  rm -f "$DETENIDO"
+fi
 
 # Se consulta después del check, que es quien instala la copia.
 aviso() { [ -f scripts/activar-hooks ] && bash scripts/activar-hooks --avisar 2>&1; }
@@ -22,7 +56,8 @@ json_texto() {
   t="${t//\"/\\\"}"
   t="${t//$cr/}"
   t="${t//$tab/\\t}"
-  printf '%s' "${t//$nl/\\n}"
+  t="${t//$nl/\\n}"
+  printf '%s' "${t//[[:cntrl:]]/}"   # cualquier otro control invalida el JSON
 }
 
 # Deja cerrar el turno; lo que haya que decir (y el aviso) lo ve el humano.
@@ -56,17 +91,16 @@ if [ -z "$cambios" ]; then
   cerrar
 fi
 
-estado="$( {
-  git rev-parse HEAD 2> /dev/null
-  git diff HEAD 2> /dev/null
-  git ls-files --others --exclude-standard | while IFS= read -r f; do
-    echo "$f"; git hash-object "$f" 2> /dev/null
-  done
-} | git hash-object --stdin )"
+estado="$(estado_actual)"
 
 if [ -f "$MARCA_OK" ] && [ "$(cat "$MARCA_OK")" = "$estado" ]; then
   rm -f "$CONTADOR"
   cerrar
+fi
+
+if [ "$detenido_en" = "$estado" ]; then
+  rm -f "$CONTADOR"
+  cerrar "El agente se detuvo sin dar el trabajo por terminado (el cierre no corrió scripts/check): $motivo"
 fi
 
 salida="$(bash scripts/check 2>&1)"
