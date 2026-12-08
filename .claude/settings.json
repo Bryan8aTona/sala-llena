@@ -6,6 +6,7 @@
   "permissions": {
     "allow": [
       "Bash(bash scripts/check)",
+      "Bash(bash .claude/hooks/verificar-al-terminar.sh --detenerse *)",
       "Bash(git status)",
       "Bash(git diff *)",
       "Bash(git log *)",
