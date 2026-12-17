@@ -39,16 +39,16 @@ Si la cuenta no tiene datos de cobro, ningún evento se puede publicar (RN-3, RN
 | `nombre` | texto ≤ 120 | Obligatorio |
 | `descripcion` | texto ≤ 1000 | Opcional; se muestra en la página pública |
 | `slug_publico` | texto ≤ 47, único | Ver «Slug público»; fijo desde que se crea |
-| `estado` | `borrador` · `publicado` · `pausado` | Empieza en `borrador` (RN-4) |
-| `modalidad` | `numerada` · `general`, nulo | Nulo hasta configurarse; queda fija desde el primer apartado o venta (RN-8, Dominio) |
+| `estado` | `borrador` · `publicado` · `pausado` | Empieza en `borrador` (RN-4). CHECK: uno de los tres valores |
+| `modalidad` | `numerada` · `general`, nulo | Nulo hasta configurarse; queda fija desde el primer apartado o venta (RN-8, Dominio). Llega en #15 con su migración |
 | `inicio` | fecha y hora, nulo | Obligatorio para publicar (RN-4) |
-| `cierre_apartados` | fecha y hora, nulo | Nulo = `inicio`. CHECK `cierre_apartados ≤ inicio` (RN-5). Cerrar antes = guardar ahora |
-| `precio_base` | monto | CHECK ≥ 0 (RN-12) |
-| `max_por_apartado` | entero, 6 | CHECK ≥ 1 (RN-15) |
-| `vigencia_horas` | entero, 24 | CHECK ≥ 1 (RN-20) |
-| `prorroga_horas` | entero, 48 | CHECK ≥ 1 (RN-21) |
+| `cierre_apartados` | fecha y hora, nulo | Nulo = `inicio`. CHECK: nulo, o `inicio` no nulo y `cierre_apartados ≤ inicio` (RN-5). Cerrar antes = guardar ahora |
+| `precio_base` | monto | Obligatorio al crear. CHECK ≥ 0 (RN-12) |
+| `max_por_apartado` | entero, 6 | CHECK entre 1 y 100 (RN-15) |
+| `vigencia_horas` | entero, 24 | CHECK entre 1 y 720 (RN-20) |
+| `prorroga_horas` | entero, 48 | CHECK entre 1 y 720 (RN-21) |
 | `pregunta_nota` | texto ≤ 200 | Vacío = el formulario no pide nota (RN-13) |
-| `filas`, `columnas` | entero, nulo | Solo en numerada. CHECK > 0 si no son nulos (RN-9) |
+| `filas`, `columnas` | entero, nulo | Solo en numerada. CHECK > 0 si no son nulos (RN-9). Llegan en #15 con su migración |
 | `creado_en` | fecha y hora | — |
 
 Los apartados en línea están abiertos solo si `estado = publicado` y ahora < `cierre_apartados` (o `inicio` si es nulo) (RN-4, RN-5, Dominio). El cupo de entrada general no se guarda: es el número de lugares activos (RN-10).
@@ -154,8 +154,8 @@ Tabla de solo agregar ([ADR 0009](decisiones/0009-historial-de-solo-agregar.md))
 6 caracteres en mayúsculas del alfabeto `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (31 símbolos, sin 0/O, 1/I/L), generados con `secrets`. Es única en toda la base; si choca, se genera otra. Se muestra como `K7Q-4RT` y se busca sin guion ni distinción de mayúsculas (RN-19, RN-29). Conocerla no da acceso al enlace privado.
 
 ### Slug público
-- `slugify(nombre)` de Django: minúsculas, sin acentos, solo letras, números y guiones («Función de marzo» → `funcion-de-marzo`).
-- Se recorta a 40 caracteres en el último guion completo.
+- `dominio/slug.py` (Python puro, sin `slugify` de Django): descomposición NFKD, se quitan las marcas diacríticas y todo lo que no es ASCII, minúsculas, y todo lo que no sea letra o número (incluido `_`) se vuelve un guion, sin repetidos ni en los extremos («Función de marzo» → `funcion-de-marzo`; «¡Ñandú & Café!» → `nandu-cafe`).
+- Se recorta a 40 caracteres en el último guion completo; una sola palabra larga se corta en 40.
 - Se agrega `-` y 6 caracteres del alfabeto de la referencia en minúsculas. Ejemplo: `funcion-de-marzo-k7q4rt`.
 - Si el nombre no deja ningún carácter, el slug es solo el código.
 - Máximo 47 caracteres, único (si choca, se genera otro código) y fijo: cambiar el nombre no lo cambia. El duplicado de un evento recibe uno nuevo (RN-6).

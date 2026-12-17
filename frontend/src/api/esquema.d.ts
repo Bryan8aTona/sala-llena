@@ -4,6 +4,42 @@
  */
 
 export interface paths {
+    "/api/admin/eventos/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar mis eventos */
+        get: operations["eventos_list"];
+        put?: never;
+        /** Crear un evento */
+        post: operations["eventos_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/eventos/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ver un evento */
+        get: operations["eventos_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Editar un evento */
+        patch: operations["eventos_partial_update"];
+        trace?: never;
+    };
     "/api/admin/sesion/": {
         parameters: {
             query?: never;
@@ -12,12 +48,12 @@ export interface paths {
             cookie?: never;
         };
         /** Cuenta de la sesión actual */
-        get: operations["api_admin_sesion_retrieve"];
+        get: operations["sesion_retrieve"];
         put?: never;
         /** Iniciar sesión */
-        post: operations["api_admin_sesion_create"];
+        post: operations["sesion_create"];
         /** Cerrar sesión */
-        delete: operations["api_admin_sesion_destroy"];
+        delete: operations["sesion_destroy"];
         options?: never;
         head?: never;
         patch?: never;
@@ -27,12 +63,40 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description `nombre` y `precio_base` son obligatorios; el resto, opcional. */
+        CrearEvento: {
+            descripcion?: string;
+            /** Format: date-time */
+            inicio?: string | null;
+            /** Format: date-time */
+            cierre_apartados?: string | null;
+            max_por_apartado?: number;
+            vigencia_horas?: number;
+            prorroga_horas?: number;
+            pregunta_nota?: string;
+            nombre: string;
+            /** Format: decimal */
+            precio_base: string;
+        };
         CuentaSesion: {
             readonly usuario: string;
             readonly nombre: string;
         };
         Error: {
             detail: string;
+        };
+        /** @description 400: una lista de mensajes por cada campo con error. */
+        ErrorEvento: {
+            nombre?: string[];
+            descripcion?: string[];
+            inicio?: string[];
+            cierre_apartados?: string[];
+            precio_base?: string[];
+            max_por_apartado?: string[];
+            vigencia_horas?: string[];
+            prorroga_horas?: string[];
+            pregunta_nota?: string[];
+            detail?: string;
         };
         /**
          * @description 400 de `POST`: `detail` si las credenciales fallan; una lista de mensajes por campo si
@@ -43,9 +107,51 @@ export interface components {
             usuario?: string[];
             contrasena?: string[];
         };
+        /**
+         * @description * `borrador` - borrador
+         *     * `publicado` - publicado
+         *     * `pausado` - pausado
+         * @enum {string}
+         */
+        EstadoEnum: "borrador" | "publicado" | "pausado";
+        /** @description El evento tal como lo ve la persona organizadora. */
+        Evento: {
+            readonly id: number;
+            readonly nombre: string;
+            readonly descripcion: string;
+            readonly slug_publico: string;
+            readonly estado: components["schemas"]["EstadoEnum"];
+            /** Format: date-time */
+            readonly inicio: string | null;
+            /** Format: date-time */
+            readonly cierre_apartados: string | null;
+            /** Format: decimal */
+            readonly precio_base: string;
+            readonly max_por_apartado: number;
+            readonly vigencia_horas: number;
+            readonly prorroga_horas: number;
+            readonly pregunta_nota: string;
+            /** Format: date-time */
+            readonly creado_en: string;
+        };
         InicioSesion: {
             usuario: string;
             contrasena: string;
+        };
+        /** @description Cualquier subconjunto de los campos editables. */
+        PatchedEditarEvento: {
+            descripcion?: string;
+            /** Format: date-time */
+            inicio?: string | null;
+            /** Format: date-time */
+            cierre_apartados?: string | null;
+            max_por_apartado?: number;
+            vigencia_horas?: number;
+            prorroga_horas?: number;
+            pregunta_nota?: string;
+            nombre?: string;
+            /** Format: decimal */
+            precio_base?: string;
         };
     };
     responses: never;
@@ -56,7 +162,175 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    api_admin_sesion_retrieve: {
+    eventos_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evento"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    eventos_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CrearEvento"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evento"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEvento"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    eventos_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evento"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    eventos_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedEditarEvento"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evento"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEvento"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    sesion_retrieve: {
         parameters: {
             query?: never;
             header?: never;
@@ -83,7 +357,7 @@ export interface operations {
             };
         };
     };
-    api_admin_sesion_create: {
+    sesion_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -131,7 +405,7 @@ export interface operations {
             };
         };
     };
-    api_admin_sesion_destroy: {
+    sesion_destroy: {
         parameters: {
             query?: never;
             header?: never;
