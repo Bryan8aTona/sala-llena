@@ -3,12 +3,155 @@ info:
   title: Sala llena
   version: 0.1.0
 paths:
+  /api/admin/eventos/:
+    get:
+      operationId: eventos_list
+      summary: Listar mis eventos
+      tags:
+      - eventos
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Evento'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+    post:
+      operationId: eventos_create
+      summary: Crear un evento
+      tags:
+      - eventos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrearEvento'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evento'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEvento'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/admin/eventos/{id}/:
+    get:
+      operationId: eventos_retrieve
+      summary: Ver un evento
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - eventos
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evento'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+    patch:
+      operationId: eventos_partial_update
+      summary: Editar un evento
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - eventos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedEditarEvento'
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evento'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEvento'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
   /api/admin/sesion/:
     get:
-      operationId: api_admin_sesion_retrieve
+      operationId: sesion_retrieve
       summary: Cuenta de la sesión actual
       tags:
-      - api
+      - sesion
       security:
       - cookieAuth: []
       responses:
@@ -25,10 +168,10 @@ paths:
                 $ref: '#/components/schemas/Error'
           description: ''
     post:
-      operationId: api_admin_sesion_create
+      operationId: sesion_create
       summary: Iniciar sesión
       tags:
-      - api
+      - sesion
       requestBody:
         content:
           application/json:
@@ -64,10 +207,10 @@ paths:
                 $ref: '#/components/schemas/Error'
           description: ''
     delete:
-      operationId: api_admin_sesion_destroy
+      operationId: sesion_destroy
       summary: Cerrar sesión
       tags:
-      - api
+      - sesion
       security:
       - cookieAuth: []
       responses:
@@ -87,6 +230,40 @@ paths:
           description: ''
 components:
   schemas:
+    CrearEvento:
+      type: object
+      description: '`nombre` y `precio_base` son obligatorios; el resto, opcional.'
+      properties:
+        descripcion:
+          type: string
+          maxLength: 1000
+        inicio:
+          type: string
+          format: date-time
+          nullable: true
+        cierre_apartados:
+          type: string
+          format: date-time
+          nullable: true
+        max_por_apartado:
+          type: integer
+        vigencia_horas:
+          type: integer
+        prorroga_horas:
+          type: integer
+        pregunta_nota:
+          type: string
+          maxLength: 200
+        nombre:
+          type: string
+          maxLength: 120
+        precio_base:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+      required:
+      - nombre
+      - precio_base
     CuentaSesion:
       type: object
       properties:
@@ -106,6 +283,48 @@ components:
           type: string
       required:
       - detail
+    ErrorEvento:
+      type: object
+      description: '400: una lista de mensajes por cada campo con error.'
+      properties:
+        nombre:
+          type: array
+          items:
+            type: string
+        descripcion:
+          type: array
+          items:
+            type: string
+        inicio:
+          type: array
+          items:
+            type: string
+        cierre_apartados:
+          type: array
+          items:
+            type: string
+        precio_base:
+          type: array
+          items:
+            type: string
+        max_por_apartado:
+          type: array
+          items:
+            type: string
+        vigencia_horas:
+          type: array
+          items:
+            type: string
+        prorroga_horas:
+          type: array
+          items:
+            type: string
+        pregunta_nota:
+          type: array
+          items:
+            type: string
+        detail:
+          type: string
     ErrorInicioSesion:
       type: object
       description: |-
@@ -122,6 +341,81 @@ components:
           type: array
           items:
             type: string
+    EstadoEnum:
+      enum:
+      - borrador
+      - publicado
+      - pausado
+      type: string
+      description: |-
+        * `borrador` - borrador
+        * `publicado` - publicado
+        * `pausado` - pausado
+    Evento:
+      type: object
+      description: El evento tal como lo ve la persona organizadora.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        nombre:
+          type: string
+          readOnly: true
+        descripcion:
+          type: string
+          readOnly: true
+        slug_publico:
+          type: string
+          readOnly: true
+        estado:
+          allOf:
+          - $ref: '#/components/schemas/EstadoEnum'
+          readOnly: true
+        inicio:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        cierre_apartados:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        precio_base:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          readOnly: true
+        max_por_apartado:
+          type: integer
+          readOnly: true
+        vigencia_horas:
+          type: integer
+          readOnly: true
+        prorroga_horas:
+          type: integer
+          readOnly: true
+        pregunta_nota:
+          type: string
+          readOnly: true
+        creado_en:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - cierre_apartados
+      - creado_en
+      - descripcion
+      - estado
+      - id
+      - inicio
+      - max_por_apartado
+      - nombre
+      - precio_base
+      - pregunta_nota
+      - prorroga_horas
+      - slug_publico
+      - vigencia_horas
     InicioSesion:
       type: object
       properties:
@@ -135,6 +429,37 @@ components:
       required:
       - contrasena
       - usuario
+    PatchedEditarEvento:
+      type: object
+      description: Cualquier subconjunto de los campos editables.
+      properties:
+        descripcion:
+          type: string
+          maxLength: 1000
+        inicio:
+          type: string
+          format: date-time
+          nullable: true
+        cierre_apartados:
+          type: string
+          format: date-time
+          nullable: true
+        max_por_apartado:
+          type: integer
+        vigencia_horas:
+          type: integer
+        prorroga_horas:
+          type: integer
+        pregunta_nota:
+          type: string
+          maxLength: 200
+        nombre:
+          type: string
+          maxLength: 120
+        precio_base:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
   securitySchemes:
     cookieAuth:
       type: apiKey

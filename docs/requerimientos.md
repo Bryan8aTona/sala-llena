@@ -35,7 +35,7 @@ Fuente: `docs/brief.md`. Las horas se guardan en UTC y se muestran en hora de la
 
 ### RN-5: Fecha de cierre de apartados en línea
 - **Regla:** Cada evento tiene fecha de cierre de apartados en línea; por defecto, su inicio. Cerrar antes equivale a mover la fecha de cierre a ahora.
-- **Casos borde:** la fecha de cierre no puede ser posterior al inicio; después del cierre no se crean apartados en línea, pero los existentes siguen pudiendo avisar, cancelarse y confirmarse; mover la fecha de cierre a futuro (sin pasar del inicio) reabre los apartados.
+- **Casos borde:** la fecha de cierre no puede ser posterior al inicio, y sin fecha de inicio no puede haber fecha de cierre (quitar el inicio de un evento con cierre se rechaza); después del cierre no se crean apartados en línea, pero los existentes siguen pudiendo avisar, cancelarse y confirmarse; mover la fecha de cierre a futuro (sin pasar del inicio) reabre los apartados.
 
 ### RN-6: Duplicar evento
 - **Regla:** Duplicar crea un evento en `borrador` con la misma configuración (modalidad, precios, vigencia, prórroga, pregunta de la nota, máximo por apartado), la misma cuadrícula o cupo y la misma lista de gastos.
@@ -65,7 +65,7 @@ Fuente: `docs/brief.md`. Las horas se guardan en UTC y se muestran en hora de la
 
 ### RN-12: Precios
 - **Regla:** Cada evento tiene un precio base. En modalidad numerada, un lugar puede tener un precio propio que sustituye al base. El apartado guarda el precio de cada lugar al crearse y su total es la suma.
-- **Casos borde:** cambiar precios no altera apartados ni ventas existentes; el precio puede ser cero; no se aceptan precios negativos.
+- **Casos borde:** cambiar precios no altera apartados ni ventas existentes; el precio puede ser cero; no se aceptan precios negativos; el precio base es obligatorio al crear el evento (publicar no lo revisa, y un cero por descuido regalaría el evento); como máximo dos decimales y hasta 99,999,999.99.
 
 ### Apartado en línea
 
@@ -79,7 +79,7 @@ Fuente: `docs/brief.md`. Las horas se guardan en UTC y se muestran en hora de la
 
 ### RN-15: Máximo de lugares por apartado
 - **Regla:** Cada evento fija un máximo de lugares por apartado en línea; por defecto, 6.
-- **Casos borde:** el máximo es un entero mayor o igual que 1; pedir cero lugares o más del máximo se rechaza; el máximo no aplica a ventas manuales.
+- **Casos borde:** el máximo es un entero de 1 a 100; pedir cero lugares o más del máximo se rechaza; el máximo no aplica a ventas manuales.
 
 ### RN-16: Teléfono
 - **Regla:** El teléfono se normaliza a 10 dígitos (se quitan espacios, guiones, paréntesis y el prefijo +52 o 52). No se verifica.
@@ -99,11 +99,11 @@ Fuente: `docs/brief.md`. Las horas se guardan en UTC y se muestran en hora de la
 
 ### RN-20: Vigencia
 - **Regla:** Un apartado `pendiente` vence al cumplirse la vigencia del evento (24 h por defecto) contada desde su creación. Al vencer pasa a `vencido` y sus lugares quedan libres.
-- **Casos borde:** la vigencia es un número entero de horas mayor o igual que 1; ningún apartado sin pagar vence después del inicio del evento: si la vigencia lo rebasa, vence al inicio; un lugar de un apartado vencido está libre en el instante en que vence, aunque nadie haya consultado el apartado ni haya corrido ningún proceso.
+- **Casos borde:** la vigencia es un número entero de horas de 1 a 720 (30 días); ningún apartado sin pagar vence después del inicio del evento: si la vigencia lo rebasa, vence al inicio; un lugar de un apartado vencido está libre en el instante en que vence, aunque nadie haya consultado el apartado ni haya corrido ningún proceso.
 
 ### RN-21: Aviso «Ya transferí» y prórroga
 - **Regla:** Quien compra puede avisar «Ya transferí» una sola vez, desde su enlace privado, mientras el apartado está `pendiente`. El apartado pasa a `avisado` y su vencimiento se vuelve el aviso más la prórroga del evento (48 h por defecto). Si vence sin confirmación, pasa a `vencido` y sus lugares quedan libres.
-- **Casos borde:** la prórroga es un número entero de horas mayor o igual que 1; si el aviso más la prórroga queda antes del vencimiento que ya tenía, se conserva el que tenía; el nuevo vencimiento nunca pasa del inicio del evento; un apartado vencido o cancelado no puede avisar.
+- **Casos borde:** la prórroga es un número entero de horas de 1 a 720 (30 días); si el aviso más la prórroga queda antes del vencimiento que ya tenía, se conserva el que tenía; el nuevo vencimiento nunca pasa del inicio del evento; un apartado vencido o cancelado no puede avisar.
 
 ### RN-22: Cancelar
 - **Regla:** Quien compra puede cancelar desde su enlace privado solo si el apartado está `pendiente`. La persona organizadora puede cancelar un apartado `pendiente`, `avisado` o `pagado`. Cancelar libera los lugares.

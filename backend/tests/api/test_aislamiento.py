@@ -12,6 +12,7 @@ clasifiques:
 import json
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, Literal
 
 import pytest
@@ -19,7 +20,9 @@ from django.urls import URLPattern, URLResolver, get_resolver, reverse
 from django.urls.converters import IntConverter, UUIDConverter
 from rest_framework.test import APIClient
 
+from sala_llena.aplicacion.eventos import crear_evento
 from sala_llena.datos.cuentas import Cuenta
+from sala_llena.datos.eventos import Evento
 
 PREFIJO_ADMIN = "api/admin/"
 METODOS_ESTANDAR = ("DELETE", "GET", "PATCH", "POST", "PUT")
@@ -64,7 +67,36 @@ EXENTAS: dict[str, str] = {
     "admin-sesion": "Opera sobre la sesión de quien pide y no recibe identificadores.",
 }
 
-AISLADAS: dict[str, Caso] = {}
+
+def _evento_de(cuenta: Cuenta) -> Evento:
+    return crear_evento(cuenta, nombre="Evento secreto de Ana", precio_base=Decimal("150.00"))
+
+
+def _guardado(evento: Evento) -> dict[str, Any]:
+    """Todos los campos guardados del evento, para comprobar que no cambió."""
+    return dict(Evento.objects.filter(pk=evento.pk).values().get())
+
+
+AISLADAS: dict[str, Caso] = {
+    "admin-eventos": Caso(
+        tipo="coleccion",
+        metodos=("GET", "POST"),
+        crear=_evento_de,
+        estado=_guardado,
+        cuerpo={"nombre": "Evento de Beto", "precio_base": "10"},
+        marca="Evento secreto de Ana",
+        dueno_de_lo_creado=lambda cuerpo: Evento.objects.get(pk=cuerpo["id"]).cuenta,
+    ),
+    "admin-evento": Caso(
+        tipo="detalle",
+        metodos=("GET", "PATCH"),
+        crear=_evento_de,
+        argumentos=lambda evento: {"pk": evento.pk},
+        argumentos_inexistentes={"pk": 999_999_999},
+        estado=_guardado,
+        cuerpo={"nombre": "Robado por Beto"},
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -281,7 +313,7 @@ def test_otra_cuenta_no_ve_ni_toca_lo_ajeno(
     )
 
 
-# --- La maquinaria de arriba detecta fugas (no hay rutas de datos todavía) -----------------------
+# --- La maquinaria de arriba detecta fugas -------------------------------------------------------
 
 
 def _caso_sesion(marca: str) -> Caso:

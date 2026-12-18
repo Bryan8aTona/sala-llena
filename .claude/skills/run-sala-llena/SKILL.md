@@ -13,7 +13,7 @@ Requisitos: Docker Desktop abierto, Node 24 o posterior, y Edge o Chrome (otra r
 
 ```bash
 docker compose up -d
-timeout 180 bash -c 'until curl -sf -o /dev/null http://localhost:5173/api/; do sleep 2; done' && echo listo
+timeout 180 bash -c 'until [ "$(curl -s -o /dev/null -w "%{http_code}" http://localhost:5173/api/admin/sesion/)" = 401 ]; do sleep 2; done' && echo listo
 ```
 
 ## Manejar
@@ -71,7 +71,7 @@ docker compose stop
 
 - El driver se colgó una vez en `nav /` justo después de `up`; no se pudo reproducir. Ahora cada llamada al navegador vence a los 30 s y el error nombra la llamada: vuelve a correr el comando. Si se repite, anota cuál fue.
 
-- Tras `up`, Vite responde antes que Django: `/api/` da **502** mientras el contenedor `web` instala dependencias y migra. Espera con el bucle de arriba; si no pasa, `docker compose logs --tail 30 web`.
-- Mientras no haya rutas de API, `/api/` muestra la página de bienvenida de Django con 200: solo indica que Django arrancó, no que una ruta exista.
+- Tras `up`, Vite responde antes que Django: `/api/admin/sesion/` da **502** mientras el contenedor `web` instala dependencias y migra, y **401** (sin sesión) cuando Django ya está listo. El bucle de arriba espera ese 401 y no usa `-f`, que también falla con 401. Si no sale, `docker compose logs --tail 30 web`.
 - `docker compose up` aplica las migraciones a la base local en cada arranque.
 - CSS Modules genera nombres de clase cambiantes: selecciona por etiqueta, `name`, `type` o `aria-label`.
+- Con `curl` en Git Bash, un cuerpo con acentos escrito en la línea de comandos llega en otra codificación y la API responde 400 «No pudimos leer los datos enviados.». Manda los cuerpos con acentos desde un archivo UTF-8: `curl --data-binary @cuerpo.json`.
