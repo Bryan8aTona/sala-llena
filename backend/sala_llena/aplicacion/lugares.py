@@ -126,6 +126,7 @@ def _aplicar(cuenta: Cuenta, evento: Evento, activos: list[Lugar], plan: Plan) -
         lugar.etiqueta_normalizada = normalizar_etiqueta(pedido.etiqueta)
         lugar.fila, lugar.columna = pedido.fila, pedido.columna
         lugar.precio = pedido.precio
+        lugar.activo = True  # los movidos se reactivan con `bulk_update`, ya actualizados
     # Los índices únicos parciales no se pueden diferir: se sacan de ellos antes de actualizarlos,
     # y así dos lugares pueden intercambiar etiqueta o celda.
     propios.filter(pk__in=[lugar.id for lugar in movidos]).update(activo=False)
