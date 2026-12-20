@@ -20,7 +20,9 @@ from django.urls import URLPattern, URLResolver, get_resolver, reverse
 from django.urls.converters import IntConverter, UUIDConverter
 from rest_framework.test import APIClient
 
+from sala_llena.aplicacion.cobro import guardar_datos_cobro
 from sala_llena.aplicacion.eventos import crear_evento
+from sala_llena.datos.cobro import DatosCobro
 from sala_llena.datos.cuentas import Cuenta
 from sala_llena.datos.eventos import Evento
 from sala_llena.datos.lugares import Lugar
@@ -83,6 +85,20 @@ def _guardado_con_lugares(evento: Evento) -> tuple[dict[str, Any], list[dict[str
     return _guardado(evento), [dict(lugar) for lugar in lugares]
 
 
+def _datos_cobro_de(cuenta: Cuenta) -> DatosCobro:
+    return guardar_datos_cobro(
+        cuenta,
+        banco="BBVA",
+        titular="Titular secreto de Ana",
+        cuenta_o_clabe="032180000118359719",
+        instrucciones="",
+    )
+
+
+def _datos_cobro_guardados(datos: DatosCobro) -> dict[str, Any]:
+    return dict(DatosCobro.objects.filter(pk=datos.pk).values().get())
+
+
 AISLADAS: dict[str, Caso] = {
     "admin-eventos": Caso(
         tipo="coleccion",
@@ -110,6 +126,16 @@ AISLADAS: dict[str, Caso] = {
         argumentos_inexistentes={"pk": 999_999_999},
         estado=_guardado_con_lugares,
         cuerpo={"modalidad": "general", "cupo": 5},
+    ),
+    # B aún no tiene datos: su GET da 404; su PUT crea los suyos y no toca los de A.
+    "admin-datos-cobro": Caso(
+        tipo="singular",
+        metodos=("GET", "PUT"),
+        crear=_datos_cobro_de,
+        estado=_datos_cobro_guardados,
+        cuerpo={"banco": "Banorte", "titular": "Beto Ruiz", "cuenta_o_clabe": "1234567890"},
+        marca="Titular secreto de Ana",
+        esperado={"GET": 404, "PUT": 200},
     ),
 }
 

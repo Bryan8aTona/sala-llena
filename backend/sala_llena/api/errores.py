@@ -30,7 +30,9 @@ def manejar_error(exc: Exception, contexto: dict[str, Any]) -> Response | None:
     if isinstance(exc, NotAuthenticated):
         exc.detail = ErrorDetail(MENSAJE_SIN_SESION, code=exc.default_code)
     elif isinstance(exc, NotFound):
-        exc.detail = ErrorDetail(MENSAJE_NO_ENCONTRADO, code=exc.default_code)
+        # Solo se traduce el mensaje por defecto de DRF; uno que la vista ya escribió se respeta.
+        if str(exc.detail) == str(NotFound.default_detail):
+            exc.detail = ErrorDetail(MENSAJE_NO_ENCONTRADO, code=exc.default_code)
     elif isinstance(exc, ParseError):
         exc.detail = ErrorDetail(MENSAJE_ILEGIBLE, code=exc.default_code)
     elif isinstance(exc, Throttled):
