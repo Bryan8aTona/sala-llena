@@ -27,8 +27,10 @@ Usuario propio de Django (`AbstractUser`) desde la primera migración ([ADR 0007
 | `cuenta` | 1:1 → Cuenta, único | Uno por cuenta (RN-3) |
 | `banco` | texto ≤ 80 | Obligatorio |
 | `titular` | texto ≤ 120 | Obligatorio |
-| `cuenta_o_clabe` | texto ≤ 30 | Obligatorio |
+| `cuenta_o_clabe` | texto ≤ 18 | Obligatorio; solo dígitos: 10 u 11 (cuenta), 16 (tarjeta) o 18 (CLABE) |
 | `instrucciones` | texto ≤ 500 | Opcional |
+
+Restricciones: CHECK `banco` y `titular` no vacíos; CHECK `cuenta_o_clabe` con la forma `^([0-9]{10,11}|[0-9]{16}|[0-9]{18})$`. Los dígitos verificadores (CLABE y Luhn) solo los revisa el dominio.
 
 Si la cuenta no tiene datos de cobro, ningún evento se puede publicar (RN-3, RN-4). Cambiarlos no altera los apartados, que guardan su copia.
 
