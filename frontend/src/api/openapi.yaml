@@ -146,6 +146,89 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: ''
+  /api/admin/eventos/{id}/lugares/:
+    get:
+      operationId: eventos_lugares_retrieve
+      summary: Ver los lugares de un evento
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - eventos
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lugares'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+    put:
+      operationId: eventos_lugares_update
+      summary: Configurar los lugares de un evento
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - eventos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigurarLugares'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lugares'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorLugares'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
   /api/admin/sesion/:
     get:
       operationId: sesion_retrieve
@@ -230,6 +313,26 @@ paths:
           description: ''
 components:
   schemas:
+    ConfigurarLugares:
+      type: object
+      description: |-
+        Numerada: `filas`, `columnas` y `lugares`. General: `cupo`. Lo de la otra modalidad se
+        ignora.
+      properties:
+        modalidad:
+          $ref: '#/components/schemas/ModalidadEnum'
+        filas:
+          type: integer
+        columnas:
+          type: integer
+        lugares:
+          type: array
+          items:
+            $ref: '#/components/schemas/LugarPedido'
+        cupo:
+          type: integer
+      required:
+      - modalidad
     CrearEvento:
       type: object
       description: '`nombre` y `precio_base` son obligatorios; el resto, opcional.'
@@ -341,6 +444,37 @@ components:
           type: array
           items:
             type: string
+    ErrorLugares:
+      type: object
+      description: |-
+        400: mensajes por campo. `lugares` es una lista paralela a la enviada, con los mensajes de
+        cada lugar por campo (`{}` si está bien), o una lista de mensajes si falla la lista entera.
+      properties:
+        modalidad:
+          type: array
+          items:
+            type: string
+        filas:
+          type: array
+          items:
+            type: string
+        columnas:
+          type: array
+          items:
+            type: string
+        lugares:
+          type: array
+          items: {}
+        lugares_quitados:
+          type: array
+          items:
+            type: string
+        cupo:
+          type: array
+          items:
+            type: string
+        detail:
+          type: string
     EstadoEnum:
       enum:
       - borrador
@@ -371,6 +505,12 @@ components:
           allOf:
           - $ref: '#/components/schemas/EstadoEnum'
           readOnly: true
+        modalidad:
+          readOnly: true
+          nullable: true
+          oneOf:
+          - $ref: '#/components/schemas/ModalidadEnum'
+          - $ref: '#/components/schemas/NullEnum'
         inicio:
           type: string
           format: date-time
@@ -410,6 +550,7 @@ components:
       - id
       - inicio
       - max_por_apartado
+      - modalidad
       - nombre
       - precio_base
       - pregunta_nota
@@ -429,6 +570,97 @@ components:
       required:
       - contrasena
       - usuario
+    Lugar:
+      type: object
+      properties:
+        id:
+          type: integer
+        fila:
+          type: integer
+        columna:
+          type: integer
+        etiqueta:
+          type: string
+        precio:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          nullable: true
+        ocupado:
+          type: boolean
+      required:
+      - columna
+      - etiqueta
+      - fila
+      - id
+      - ocupado
+      - precio
+    LugarPedido:
+      type: object
+      properties:
+        id:
+          type: integer
+        fila:
+          type: integer
+          minimum: 0
+        columna:
+          type: integer
+          minimum: 0
+        etiqueta:
+          type: string
+        precio:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          nullable: true
+      required:
+      - columna
+      - etiqueta
+      - fila
+    Lugares:
+      type: object
+      properties:
+        modalidad:
+          nullable: true
+          oneOf:
+          - $ref: '#/components/schemas/ModalidadEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        modalidad_editable:
+          type: boolean
+        filas:
+          type: integer
+          nullable: true
+        columnas:
+          type: integer
+          nullable: true
+        cupo:
+          type: integer
+          nullable: true
+        ocupados:
+          type: integer
+        lugares:
+          type: array
+          items:
+            $ref: '#/components/schemas/Lugar'
+      required:
+      - columnas
+      - cupo
+      - filas
+      - lugares
+      - modalidad
+      - modalidad_editable
+      - ocupados
+    ModalidadEnum:
+      enum:
+      - numerada
+      - general
+      type: string
+      description: |-
+        * `numerada` - numerada
+        * `general` - general
+    NullEnum:
+      enum:
+      - null
     PatchedEditarEvento:
       type: object
       description: Cualquier subconjunto de los campos editables.

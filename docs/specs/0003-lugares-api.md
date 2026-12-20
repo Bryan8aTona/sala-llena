@@ -100,7 +100,7 @@ Con `general`, `filas`, `columnas` y `lugares` se ignoran; con `numerada`, `cupo
 | `lugares[].id` | Desconocido o repetido | «Este lugar ya no existe. Recarga la página.» |
 | `lugares_quitados` | Falta un lugar ocupado (RN-11) | «No puedes quitar lugares ocupados: A3 y B4.» |
 | `cupo` | Falta o fuera de 1 a 1,000 (RN-10) | «Escribe un número entero de lugares, de 1 a 1,000.» |
-| `cupo` | Menor que los ocupados (RN-11) | «El cupo no puede ser menor que los 12 lugares ocupados.» |
+| `cupo` | Menor que los ocupados (RN-11) | «El cupo no puede ser menor que los 12 lugares ocupados.» (con uno solo: «…menor que el lugar ocupado.») |
 
 La forma del 400 es la de DRF: `{"lugares": [{}, {"etiqueta": ["Esta etiqueta se repite."]}], "filas": ["…"]}`. El serializer y el dominio producen la misma forma; el dominio junta todos los errores antes de lanzar.
 
@@ -115,7 +115,7 @@ La forma del 400 es la de DRF: `{"lugares": [{}, {"etiqueta": ["Esta etiqueta se
 - `backend/sala_llena/datos/eventos.py`: `modalidad` (`CharField`, nulo, opciones de `Modalidad`), `filas` y `columnas` (`PositiveSmallIntegerField`, nulos). CHECK: `modalidad` nula o en sus valores; `modalidad = numerada` ⇔ `filas` y `columnas` no nulos, y ambos entre 1 y 50.
 - `backend/sala_llena/datos/lugares.py` (nuevo):
   - `LugarQuerySet(DeCuentaQuerySet["Lugar"])` con `ruta_cuenta = "evento__cuenta"` y `activos()`.
-  - `Lugar`: `evento` FK `PROTECT` (`related_name="lugares"`), `etiqueta` y `etiqueta_normalizada` (`CharField(20)`), `fila` y `columna` (`PositiveSmallIntegerField`, nulos), `precio` (`DecimalField(10, 2)`, nulo), `activo` (defecto `True`).
+  - `Lugar`: `evento` FK `PROTECT` (`related_name="lugares"`), `etiqueta` (`CharField(20)`) y `etiqueta_normalizada` (`CharField(60)`: `casefold` puede alargar el texto, como «ß» → «ss»), `fila` y `columna` (`PositiveSmallIntegerField`, nulos), `precio` (`DecimalField(10, 2)`, nulo), `activo` (defecto `True`).
   - `Meta.constraints`: CHECK `precio` nulo o ≥ 0; CHECK `fila` nula ⇔ `columna` nula; CHECK `etiqueta_normalizada <> ''`; único parcial (`evento`, `etiqueta_normalizada`) si `activo`; único parcial (`evento`, `fila`, `columna`) si `activo` y `fila` no nula. Índice (`evento`, `activo`).
 - `backend/sala_llena/datos/ocupacion.py` (nuevo): `ocupacion_de(evento: Evento, ahora: datetime) -> Ocupacion`. Por ahora devuelve `Ocupacion(frozenset(), False)`; su docstring dice que #19 lo conecta. Número fijo de consultas (RNF-7).
 - `backend/sala_llena/models.py`: exporta `Lugar`.

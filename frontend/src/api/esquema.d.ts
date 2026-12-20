@@ -40,6 +40,24 @@ export interface paths {
         patch: operations["eventos_partial_update"];
         trace?: never;
     };
+    "/api/admin/eventos/{id}/lugares/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ver los lugares de un evento */
+        get: operations["eventos_lugares_retrieve"];
+        /** Configurar los lugares de un evento */
+        put: operations["eventos_lugares_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/sesion/": {
         parameters: {
             query?: never;
@@ -63,6 +81,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description Numerada: `filas`, `columnas` y `lugares`. General: `cupo`. Lo de la otra modalidad se
+         *     ignora.
+         */
+        ConfigurarLugares: {
+            modalidad: components["schemas"]["ModalidadEnum"];
+            filas?: number;
+            columnas?: number;
+            lugares?: components["schemas"]["LugarPedido"][];
+            cupo?: number;
+        };
         /** @description `nombre` y `precio_base` son obligatorios; el resto, opcional. */
         CrearEvento: {
             descripcion?: string;
@@ -108,6 +137,19 @@ export interface components {
             contrasena?: string[];
         };
         /**
+         * @description 400: mensajes por campo. `lugares` es una lista paralela a la enviada, con los mensajes de
+         *     cada lugar por campo (`{}` si está bien), o una lista de mensajes si falla la lista entera.
+         */
+        ErrorLugares: {
+            modalidad?: string[];
+            filas?: string[];
+            columnas?: string[];
+            lugares?: unknown[];
+            lugares_quitados?: string[];
+            cupo?: string[];
+            detail?: string;
+        };
+        /**
          * @description * `borrador` - borrador
          *     * `publicado` - publicado
          *     * `pausado` - pausado
@@ -121,6 +163,7 @@ export interface components {
             readonly descripcion: string;
             readonly slug_publico: string;
             readonly estado: components["schemas"]["EstadoEnum"];
+            readonly modalidad: (components["schemas"]["ModalidadEnum"] | components["schemas"]["NullEnum"]) | null;
             /** Format: date-time */
             readonly inicio: string | null;
             /** Format: date-time */
@@ -138,6 +181,40 @@ export interface components {
             usuario: string;
             contrasena: string;
         };
+        Lugar: {
+            id: number;
+            fila: number;
+            columna: number;
+            etiqueta: string;
+            /** Format: decimal */
+            precio: string | null;
+            ocupado: boolean;
+        };
+        LugarPedido: {
+            id?: number;
+            fila: number;
+            columna: number;
+            etiqueta: string;
+            /** Format: decimal */
+            precio?: string | null;
+        };
+        Lugares: {
+            modalidad: (components["schemas"]["ModalidadEnum"] | components["schemas"]["NullEnum"]) | null;
+            modalidad_editable: boolean;
+            filas: number | null;
+            columnas: number | null;
+            cupo: number | null;
+            ocupados: number;
+            lugares: components["schemas"]["Lugar"][];
+        };
+        /**
+         * @description * `numerada` - numerada
+         *     * `general` - general
+         * @enum {string}
+         */
+        ModalidadEnum: "numerada" | "general";
+        /** @enum {unknown} */
+        NullEnum: null;
         /** @description Cualquier subconjunto de los campos editables. */
         PatchedEditarEvento: {
             descripcion?: string;
@@ -302,6 +379,100 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEvento"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    eventos_lugares_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lugares"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    eventos_lugares_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfigurarLugares"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lugares"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorLugares"];
                 };
             };
             401: {
