@@ -12,7 +12,7 @@ Lo que corre la CI: resumen con cifras; la CI en verde en este PR es la prueba.
 Lo que la CI no corre: salida literal de terminal o capturas.
 - Verificación a mano: [salida literal o capturas | no aplica: <motivo>]
 - E2E fuera de CI: [salida literal | no aplica]
-- Capturas: [si hay interfaz]
+- Capturas: [rutas locales en .evidencia/<N>/, que ve el dueño | no aplica]
 
 Revisión:
 - Revisor (spec): [hallazgos y cómo se resolvieron | sin hallazgos | no corrido: terminó sin resultado | no aplica en S ni M]
