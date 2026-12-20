@@ -25,7 +25,9 @@ Fuente: `docs/brief.md`. Las horas se guardan en UTC y se muestran en hora de la
 
 ### RN-3: Datos de cobro
 - **Regla:** Cada cuenta tiene sus datos de cobro (banco, titular, cuenta o CLABE, instrucciones). Se muestran a quien compra solo después de apartar, y se copian en el apartado al crearlo.
-- **Casos borde:** cambiar los datos de cobro no altera los apartados existentes; la página pública del evento nunca los muestra; si la cuenta no tiene datos de cobro, el evento no se puede publicar.
+- **Número:** de `cuenta_o_clabe` se quitan espacios y guiones y se guarda solo con dígitos (ASCII). Largos válidos: 10 u 11 (cuenta, sin dígito verificador), 16 (tarjeta, con Luhn) o 18 (CLABE, con su dígito verificador); cualquier otro se rechaza.
+- **Campos:** banco (hasta 80), titular (hasta 120) y número son obligatorios; las instrucciones (hasta 500, con saltos de línea) son opcionales.
+- **Casos borde:** cambiar los datos de cobro no altera los apartados existentes; la página pública del evento nunca los muestra; si la cuenta no tiene datos de cobro, el evento no se puede publicar; los datos de cobro se cambian pero no se quitan (no hay forma de borrarlos); un número de 16 dígitos se trata como tarjeta aunque la persona lo haya llamado cuenta, y uno de 18 que no es CLABE válida se rechaza.
 
 ### Eventos
 

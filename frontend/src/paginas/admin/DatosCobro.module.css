@@ -1,0 +1,84 @@
+.pagina {
+  max-width: 32rem;
+}
+
+.intro {
+  margin: 0 0 var(--espacio);
+  color: var(--color-texto-suave);
+}
+
+.formulario {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio);
+  padding: var(--espacio);
+  background: var(--color-superficie);
+  border-radius: var(--radio);
+}
+
+.campo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.entrada {
+  width: 100%;
+  min-height: var(--zona-tactil);
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio);
+  background: var(--color-superficie);
+  color: var(--color-texto);
+}
+
+textarea.entrada {
+  resize: vertical;
+}
+
+.entrada[aria-invalid="true"] {
+  border-color: var(--color-error);
+  border-width: 2px;
+}
+
+.ayuda {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-texto-suave);
+}
+
+.errorCampo {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-error);
+}
+
+.boton {
+  min-height: var(--zona-tactil);
+  border: 0;
+  border-radius: var(--radio);
+  background: var(--color-acento);
+  color: var(--color-acento-texto);
+  cursor: pointer;
+}
+
+.boton:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.error {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radio);
+  background: var(--color-error-fondo);
+  color: var(--color-error);
+}
+
+.aviso {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radio);
+  background: var(--color-fondo);
+  border: 1px solid var(--color-borde);
+}

@@ -3,6 +3,71 @@ info:
   title: Sala llena
   version: 0.1.0
 paths:
+  /api/admin/datos-cobro/:
+    get:
+      operationId: datos_cobro_retrieve
+      summary: Ver mis datos de cobro
+      tags:
+      - datos-cobro
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatosCobro'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+    put:
+      operationId: datos_cobro_update
+      summary: Guardar mis datos de cobro
+      tags:
+      - datos-cobro
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuardarDatosCobro'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatosCobro'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDatosCobro'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
   /api/admin/eventos/:
     get:
       operationId: eventos_list
@@ -379,6 +444,27 @@ components:
       required:
       - nombre
       - usuario
+    DatosCobro:
+      type: object
+      description: Los datos de cobro tal como los ve la persona organizadora.
+      properties:
+        banco:
+          type: string
+          readOnly: true
+        titular:
+          type: string
+          readOnly: true
+        cuenta_o_clabe:
+          type: string
+          readOnly: true
+        instrucciones:
+          type: string
+          readOnly: true
+      required:
+      - banco
+      - cuenta_o_clabe
+      - instrucciones
+      - titular
     Error:
       type: object
       properties:
@@ -386,6 +472,28 @@ components:
           type: string
       required:
       - detail
+    ErrorDatosCobro:
+      type: object
+      description: '400: una lista de mensajes por cada campo con error.'
+      properties:
+        banco:
+          type: array
+          items:
+            type: string
+        titular:
+          type: array
+          items:
+            type: string
+        cuenta_o_clabe:
+          type: array
+          items:
+            type: string
+        instrucciones:
+          type: array
+          items:
+            type: string
+        detail:
+          type: string
     ErrorEvento:
       type: object
       description: '400: una lista de mensajes por cada campo con error.'
@@ -557,6 +665,28 @@ components:
       - prorroga_horas
       - slug_publico
       - vigencia_horas
+    GuardarDatosCobro:
+      type: object
+      description: Los cuatro campos; `instrucciones` es opcional (si falta, queda
+        vacío).
+      properties:
+        banco:
+          type: string
+          maxLength: 80
+        titular:
+          type: string
+          maxLength: 120
+        cuenta_o_clabe:
+          type: string
+          maxLength: 50
+        instrucciones:
+          type: string
+          default: ''
+          maxLength: 500
+      required:
+      - banco
+      - cuenta_o_clabe
+      - titular
     InicioSesion:
       type: object
       properties:

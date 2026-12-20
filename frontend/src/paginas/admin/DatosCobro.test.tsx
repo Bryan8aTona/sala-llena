@@ -1,0 +1,359 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, expect, test, vi } from "vitest";
+import { App } from "../../App";
+import { alExpirarSesion } from "../../api/cliente";
+import { ponerCookieCsrf, servidorFalso } from "../../pruebas/servidor";
+
+// Spec 0004: pantalla de datos de cobro (RN-3, RNF-10).
+const ANA = { usuario: "ana", nombre: "Ana" };
+const SESION = { "GET /api/admin/sesion/": { status: 200, cuerpo: ANA } };
+const RUTA = "/api/admin/datos-cobro/";
+const SIN_DATOS = { status: 404, cuerpo: { detail: "Aún no tienes datos de cobro." } };
+const CLABE = "032180000118359719";
+const GUARDADOS = {
+  banco: "BBVA",
+  titular: "Ana López",
+  cuenta_o_clabe: CLABE,
+  instrucciones: "Pon tu referencia en el concepto.",
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  ponerCookieCsrf(null);
+  alExpirarSesion(null);
+});
+
+function abrir() {
+  ponerCookieCsrf("token");
+  const consultas = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={consultas}>
+      <MemoryRouter initialEntries={["/admin/datos-cobro"]}>
+        <App />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+const campo = (nombre: string) => screen.getByLabelText(nombre) as HTMLInputElement;
+const banco = () => campo("Banco");
+const titular = () => campo("Titular de la cuenta");
+const numero = () => campo("Cuenta, tarjeta o CLABE");
+const instrucciones = () => campo("Instrucciones (opcional)");
+const guardar = () => screen.getByRole("button", { name: "Guardar" });
+
+function llenar(valores: Record<string, string>) {
+  const campos: Record<string, () => HTMLInputElement> = { banco, titular, numero, instrucciones };
+  for (const [nombre, valor] of Object.entries(valores)) {
+    fireEvent.change((campos[nombre] as () => HTMLInputElement)(), { target: { value: valor } });
+  }
+}
+
+test("sin datos (404) muestra el formulario vacío con su título", async () => {
+  servidorFalso({ ...SESION, [`GET ${RUTA}`]: SIN_DATOS });
+  abrir();
+
+  expect(await screen.findByRole("heading", { name: "Datos de cobro" })).toBeDefined();
+  expect(screen.getByText("Quien compra los verá después de apartar.")).toBeDefined();
+  await screen.findByLabelText("Banco");
+  expect([banco().value, titular().value, numero().value, instrucciones().value]).toEqual([
+    "",
+    "",
+    "",
+    "",
+  ]);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("con datos guardados el formulario sale lleno", async () => {
+  servidorFalso({ ...SESION, [`GET ${RUTA}`]: { status: 200, cuerpo: GUARDADOS } });
+  abrir();
+
+  await screen.findByRole("heading", { name: "Datos de cobro" });
+  await waitFor(() => expect(banco().value).toBe("BBVA"));
+  expect(titular().value).toBe("Ana López");
+  expect(numero().value).toBe(CLABE);
+  expect(instrucciones().value).toBe("Pon tu referencia en el concepto.");
+});
+
+test("mientras carga dice «Cargando…»", async () => {
+  servidorFalso({ ...SESION, [`GET ${RUTA}`]: SIN_DATOS });
+  abrir();
+
+  expect(await screen.findByText("Cargando…")).toBeDefined();
+  await screen.findByLabelText("Banco");
+});
+
+test("si el GET falla muestra el mensaje y no el formulario", async () => {
+  servidorFalso({ ...SESION, [`GET ${RUTA}`]: { status: 500, cuerpo: "boom" } });
+  abrir();
+
+  const alerta = await screen.findByRole("alert");
+  expect(alerta.textContent).toBe(
+    "Algo salió mal de nuestro lado. Inténtalo de nuevo en un momento.",
+  );
+  expect(screen.queryByLabelText("Banco")).toBeNull();
+});
+
+test("los campos ayudan al teclado del teléfono y explican qué escribir", async () => {
+  servidorFalso({ ...SESION, [`GET ${RUTA}`]: SIN_DATOS });
+  abrir();
+  await screen.findByLabelText("Banco");
+
+  expect(numero().getAttribute("inputmode")).toBe("numeric");
+  expect(numero().getAttribute("autocomplete")).toBe("off");
+  expect(titular().getAttribute("autocomplete")).toBe("name");
+  expect(banco().getAttribute("autocomplete")).toBe("off");
+  expect(instrucciones().tagName).toBe("TEXTAREA");
+  const ayuda = screen.getByText(
+    "Cuenta de 10 u 11 dígitos, tarjeta de 16 o CLABE de 18. Puedes usar espacios o guiones.",
+  );
+  expect(numero().getAttribute("aria-describedby")).toContain(ayuda.id);
+  expect(
+    screen.getByText("Por ejemplo: escribe tu referencia en el concepto. Hasta 500 caracteres."),
+  ).toBeDefined();
+});
+
+// RN-3: guardar manda los cuatro campos con CSRF y muestra cómo quedó el número.
+test("guardar envía el PUT con los cuatro campos y el token CSRF", async () => {
+  const { peticiones } = servidorFalso({
+    ...SESION,
+    [`GET ${RUTA}`]: SIN_DATOS,
+    [`PUT ${RUTA}`]: { status: 200, cuerpo: GUARDADOS },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+
+  llenar({
+    banco: "BBVA",
+    titular: "Ana López",
+    numero: "0321 8000-0118 3597 19",
+    instrucciones: "Pon tu referencia en el concepto.",
+  });
+  fireEvent.click(guardar());
+
+  expect(await screen.findByRole("status")).toBeDefined();
+  const envio = peticiones.find((p) => p.metodo === "PUT");
+  expect(envio?.cuerpo).toEqual({
+    banco: "BBVA",
+    titular: "Ana López",
+    cuenta_o_clabe: "0321 8000-0118 3597 19",
+    instrucciones: "Pon tu referencia en el concepto.",
+  });
+  expect(envio?.csrf).toBe("token");
+});
+
+test("tras guardar muestra el aviso y el número normalizado de la respuesta", async () => {
+  servidorFalso({
+    ...SESION,
+    [`GET ${RUTA}`]: SIN_DATOS,
+    [`PUT ${RUTA}`]: { status: 200, cuerpo: GUARDADOS },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+
+  llenar({ banco: " BBVA ", titular: "Ana López", numero: "0321 8000-0118 3597 19" });
+  fireEvent.click(guardar());
+
+  expect((await screen.findByRole("status")).textContent).toBe("Guardamos tus datos de cobro.");
+  expect(banco().value).toBe("BBVA");
+  expect(numero().value).toBe(CLABE);
+  expect(instrucciones().value).toBe("Pon tu referencia en el concepto.");
+});
+
+test("el aviso de guardado se quita al volver a editar", async () => {
+  servidorFalso({
+    ...SESION,
+    [`GET ${RUTA}`]: SIN_DATOS,
+    [`PUT ${RUTA}`]: { status: 200, cuerpo: GUARDADOS },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+  llenar({ banco: "BBVA", titular: "Ana López", numero: CLABE });
+  fireEvent.click(guardar());
+  await screen.findByRole("status");
+
+  llenar({ banco: "Banorte" });
+
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("no valida en el cliente: un formulario vacío se envía y decide el servidor", async () => {
+  const { peticiones } = servidorFalso({
+    ...SESION,
+    [`GET ${RUTA}`]: SIN_DATOS,
+    [`PUT ${RUTA}`]: { status: 400, cuerpo: { banco: ["Escribe el nombre del banco."] } },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+
+  fireEvent.click(guardar());
+
+  await screen.findByText("Escribe el nombre del banco.");
+  expect(peticiones.find((p) => p.metodo === "PUT")?.cuerpo).toEqual({
+    banco: "",
+    titular: "",
+    cuenta_o_clabe: "",
+    instrucciones: "",
+  });
+});
+
+test("un 400 pone cada mensaje bajo su campo, lo marca y lleva el foco al primero", async () => {
+  servidorFalso({
+    ...SESION,
+    [`GET ${RUTA}`]: SIN_DATOS,
+    [`PUT ${RUTA}`]: {
+      status: 400,
+      cuerpo: {
+        cuenta_o_clabe: ["Revisa la CLABE: no es válida."],
+        banco: ["Escribe el nombre del banco."],
+      },
+    },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+  llenar({ titular: "Ana López", numero: "032180000118359718" });
+
+  fireEvent.click(guardar());
+
+  const errorBanco = await screen.findByText("Escribe el nombre del banco.");
+  const errorNumero = screen.getByText("Revisa la CLABE: no es válida.");
+  expect(banco().getAttribute("aria-invalid")).toBe("true");
+  expect(banco().getAttribute("aria-describedby")).toContain(errorBanco.id);
+  expect(numero().getAttribute("aria-invalid")).toBe("true");
+  expect(numero().getAttribute("aria-describedby")).toContain(errorNumero.id);
+  expect(titular().getAttribute("aria-invalid")).toBeNull();
+  expect(instrucciones().getAttribute("aria-invalid")).toBeNull();
+  // El foco va al primero en el orden del formulario, no al primero que mandó el servidor.
+  expect(document.activeElement).toBe(banco());
+  // Los mensajes van por campo: no hay un aviso general ni se pierde lo escrito.
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(numero().value).toBe("032180000118359718");
+});
+
+test("el foco va al campo con error aunque no sea el primero", async () => {
+  servidorFalso({
+    ...SESION,
+    [`GET ${RUTA}`]: SIN_DATOS,
+    [`PUT ${RUTA}`]: {
+      status: 400,
+      cuerpo: { instrucciones: ["Las instrucciones pueden tener hasta 500 caracteres."] },
+    },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+
+  fireEvent.click(guardar());
+
+  await screen.findByText("Las instrucciones pueden tener hasta 500 caracteres.");
+  expect(document.activeElement).toBe(instrucciones());
+});
+
+test("el error de un campo se quita al guardar de nuevo con éxito", async () => {
+  let intento = 0;
+  servidorFalso({
+    ...SESION,
+    [`GET ${RUTA}`]: SIN_DATOS,
+    [`PUT ${RUTA}`]: () => {
+      intento += 1;
+      return intento === 1
+        ? { status: 400, cuerpo: { banco: ["Escribe el nombre del banco."] } }
+        : { status: 200, cuerpo: GUARDADOS };
+    },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+  fireEvent.click(guardar());
+  await screen.findByText("Escribe el nombre del banco.");
+
+  llenar({ banco: "BBVA", titular: "Ana López", numero: CLABE });
+  fireEvent.click(guardar());
+
+  await screen.findByRole("status");
+  expect(screen.queryByText("Escribe el nombre del banco.")).toBeNull();
+  expect(banco().getAttribute("aria-invalid")).toBeNull();
+});
+
+test("un 500 muestra el mensaje general con role alert, sin marcar campos", async () => {
+  servidorFalso({
+    ...SESION,
+    [`GET ${RUTA}`]: SIN_DATOS,
+    [`PUT ${RUTA}`]: { status: 500, cuerpo: "boom" },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+  llenar({ banco: "BBVA", titular: "Ana López", numero: CLABE });
+
+  fireEvent.click(guardar());
+
+  const alerta = await screen.findByRole("alert");
+  expect(alerta.textContent).toBe(
+    "Algo salió mal de nuestro lado. Inténtalo de nuevo en un momento.",
+  );
+  expect(banco().getAttribute("aria-invalid")).toBeNull();
+  expect(banco().value).toBe("BBVA");
+});
+
+test("un 403 de CSRF se muestra con role alert", async () => {
+  const mensaje = "No pudimos verificar tu petición. Recarga la página e inténtalo de nuevo.";
+  servidorFalso({
+    ...SESION,
+    [`GET ${RUTA}`]: SIN_DATOS,
+    [`PUT ${RUTA}`]: { status: 403, cuerpo: { detail: mensaje } },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+
+  fireEvent.click(guardar());
+
+  expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+});
+
+test("un fallo de red al guardar se muestra en español", async () => {
+  servidorFalso({ ...SESION, [`GET ${RUTA}`]: SIN_DATOS });
+  abrir();
+  await screen.findByLabelText("Banco");
+  const base = globalThis.fetch;
+  vi.stubGlobal("fetch", (entrada: Request) =>
+    entrada.method === "PUT" ? Promise.reject(new TypeError("Failed to fetch")) : base(entrada),
+  );
+
+  fireEvent.click(guardar());
+
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "No pudimos conectar. Revisa tu conexión e inténtalo de nuevo.",
+  );
+});
+
+test("mientras envía, el botón dice «Guardando…» y está deshabilitado", async () => {
+  servidorFalso({
+    ...SESION,
+    [`GET ${RUTA}`]: SIN_DATOS,
+    [`PUT ${RUTA}`]: { status: 200, cuerpo: GUARDADOS },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+  // Se retiene la respuesta del PUT para observar el estado intermedio.
+  const base = globalThis.fetch;
+  let soltar: () => void = () => {};
+  const puerta = new Promise<void>((resolver) => {
+    soltar = resolver;
+  });
+  vi.stubGlobal("fetch", async (entrada: Request) => {
+    if (entrada.method === "PUT") {
+      await puerta;
+    }
+    return base(entrada);
+  });
+
+  fireEvent.click(guardar());
+
+  const enviando = await screen.findByRole("button", { name: "Guardando…" });
+  expect((enviando as HTMLButtonElement).disabled).toBe(true);
+  soltar();
+  expect(await screen.findByRole("button", { name: "Guardar" })).toBeDefined();
+  expect((guardar() as HTMLButtonElement).disabled).toBe(false);
+});

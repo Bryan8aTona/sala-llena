@@ -1,4 +1,5 @@
 import { Link, Outlet } from "react-router";
+import { useDatosCobro } from "../../api/cobro";
 import { useCerrarSesion, useSesion } from "../../api/sesion";
 import estilos from "./MarcoAdmin.module.css";
 
@@ -12,6 +13,9 @@ export function MarcoAdmin() {
       <header className={estilos.encabezado}>
         <Link className={estilos.enlace} to="/admin">
           Sala llena
+        </Link>
+        <Link className={estilos.enlace} to="/admin/datos-cobro">
+          Datos de cobro
         </Link>
         <span className={estilos.cuenta}>{sesion.data?.nombre}</span>
         <button
@@ -36,7 +40,22 @@ export function MarcoAdmin() {
 }
 
 export function InicioAdmin() {
-  return <h1>Tus eventos</h1>;
+  const datosCobro = useDatosCobro();
+
+  return (
+    <>
+      <h1>Tus eventos</h1>
+      {/* Mientras carga o si falla, no se avisa nada: solo `null` es «aún no hay datos». */}
+      {datosCobro.data === null && (
+        <p className={estilos.aviso}>
+          Sin datos de cobro no puedes publicar eventos.{" "}
+          <Link className="enlace-tactil" to="/admin/datos-cobro">
+            Agregar datos de cobro
+          </Link>
+        </p>
+      )}
+    </>
+  );
 }
 
 export function NoEncontrada() {

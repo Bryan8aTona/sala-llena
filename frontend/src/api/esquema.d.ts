@@ -4,6 +4,24 @@
  */
 
 export interface paths {
+    "/api/admin/datos-cobro/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ver mis datos de cobro */
+        get: operations["datos_cobro_retrieve"];
+        /** Guardar mis datos de cobro */
+        put: operations["datos_cobro_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/eventos/": {
         parameters: {
             query?: never;
@@ -111,8 +129,23 @@ export interface components {
             readonly usuario: string;
             readonly nombre: string;
         };
+        /** @description Los datos de cobro tal como los ve la persona organizadora. */
+        DatosCobro: {
+            readonly banco: string;
+            readonly titular: string;
+            readonly cuenta_o_clabe: string;
+            readonly instrucciones: string;
+        };
         Error: {
             detail: string;
+        };
+        /** @description 400: una lista de mensajes por cada campo con error. */
+        ErrorDatosCobro: {
+            banco?: string[];
+            titular?: string[];
+            cuenta_o_clabe?: string[];
+            instrucciones?: string[];
+            detail?: string;
         };
         /** @description 400: una lista de mensajes por cada campo con error. */
         ErrorEvento: {
@@ -177,6 +210,14 @@ export interface components {
             /** Format: date-time */
             readonly creado_en: string;
         };
+        /** @description Los cuatro campos; `instrucciones` es opcional (si falta, queda vacío). */
+        GuardarDatosCobro: {
+            banco: string;
+            titular: string;
+            cuenta_o_clabe: string;
+            /** @default  */
+            instrucciones: string;
+        };
         InicioSesion: {
             usuario: string;
             contrasena: string;
@@ -239,6 +280,88 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    datos_cobro_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatosCobro"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    datos_cobro_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuardarDatosCobro"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatosCobro"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDatosCobro"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     eventos_list: {
         parameters: {
             query?: never;
