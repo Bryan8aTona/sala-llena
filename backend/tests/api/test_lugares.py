@@ -260,6 +260,29 @@ def test_con_apartados_la_modalidad_no_cambia(  # RN-8
     assert pedir("GET", ruta(evento)).json()["modalidad_editable"] is False
 
 
+def test_con_ocupados_el_400_de_rn_11(  # RN-11
+    pedir: Pedir, evento: Evento, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert pedir("PUT", ruta(evento), numerada(celda(0, "A1"), celda(1, "A2"))).status_code == 200
+    ocupado = Lugar.objects.get(etiqueta="A1").pk
+
+    def falsa(evento: Evento, ahora: datetime) -> Ocupacion:
+        return Ocupacion(frozenset({ocupado}), tiene_apartados=True)
+
+    monkeypatch.setattr(casos, "ocupacion_de", falsa)
+
+    quitar = pedir(
+        "PUT", ruta(evento), numerada(celda(1, "A2", id=Lugar.objects.get(etiqueta="A2").pk))
+    )
+    mover = pedir("PUT", ruta(evento), numerada(celda(2, "A1", id=ocupado)))
+
+    assert quitar.status_code == 400
+    assert quitar.json() == {"lugares_quitados": ["No puedes quitar lugares ocupados: A1."]}
+    assert mover.status_code == 400
+    assert mover.json() == {"lugares": [{"celda": ["No puedes mover un lugar ocupado."]}]}
+    assert Lugar.objects.activos().count() == 2
+
+
 @pytest.mark.parametrize("metodo", ["PATCH", "POST", "DELETE"])
 def test_otros_metodos_no_existen(pedir: Pedir, evento: Evento, metodo: str) -> None:
     assert pedir(metodo, ruta(evento), {}).status_code == 405
