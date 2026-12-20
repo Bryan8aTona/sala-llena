@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../../App";
 import { alExpirarSesion, cliente } from "../../api/cliente";
+import { claveDatosCobro } from "../../api/cobro";
 import { conectarExpiracion } from "../../api/sesion";
 import { ponerCookieCsrf, servidorFalso } from "../../pruebas/servidor";
 
@@ -234,4 +235,72 @@ test("la página no encontrada tiene <main> y un enlace con zona táctil", async
   const enlace = await screen.findByRole("link", { name: "Volver al inicio" });
   expect(screen.getByRole("main")).toBeDefined();
   expect(enlace.classList.contains("enlace-tactil")).toBe(true);
+});
+
+// Spec 0004: datos de cobro (RN-3). El marco los enlaza y el inicio avisa mientras no existan.
+const RUTA_COBRO = "GET /api/admin/datos-cobro/";
+const SIN_DATOS = { status: 404, cuerpo: { detail: "Aún no tienes datos de cobro." } };
+const AVISO_SIN_COBRO = "Sin datos de cobro no puedes publicar eventos.";
+const DATOS = {
+  banco: "BBVA",
+  titular: "Ana López",
+  cuenta_o_clabe: "032180000118359719",
+  instrucciones: "",
+};
+const DATOS_200 = { status: 200, cuerpo: DATOS };
+
+test("el marco tiene el enlace «Datos de cobro» que lleva a la pantalla", async () => {
+  servidorFalso({
+    "GET /api/admin/sesion/": { status: 200, cuerpo: ANA },
+    [RUTA_COBRO]: DATOS_200,
+  });
+  abrir("/admin");
+
+  fireEvent.click(await screen.findByRole("link", { name: "Datos de cobro" }));
+
+  expect(await screen.findByRole("heading", { name: "Datos de cobro" })).toBeDefined();
+  expect(await screen.findByLabelText("Banco")).toBeDefined();
+});
+
+test("sin datos de cobro, el inicio avisa y su enlace lleva al formulario vacío", async () => {
+  servidorFalso({
+    "GET /api/admin/sesion/": { status: 200, cuerpo: ANA },
+    [RUTA_COBRO]: SIN_DATOS,
+  });
+  abrir("/admin");
+
+  expect(await screen.findByText(AVISO_SIN_COBRO, { exact: false })).toBeDefined();
+  fireEvent.click(screen.getByRole("link", { name: "Agregar datos de cobro" }));
+
+  expect(await screen.findByRole("heading", { name: "Datos de cobro" })).toBeDefined();
+  expect(((await screen.findByLabelText("Banco")) as HTMLInputElement).value).toBe("");
+});
+
+test("con datos de cobro, el inicio no muestra el aviso", async () => {
+  servidorFalso({
+    "GET /api/admin/sesion/": { status: 200, cuerpo: ANA },
+    [RUTA_COBRO]: DATOS_200,
+  });
+  const consultas = abrir("/admin");
+  await screen.findByRole("heading", { name: "Tus eventos" });
+
+  await waitFor(() => expect(consultas.getQueryData(claveDatosCobro)).toEqual(DATOS));
+  await act(async () => {});
+
+  expect(screen.queryByText(AVISO_SIN_COBRO, { exact: false })).toBeNull();
+});
+
+test("mientras carga o si falla la consulta, el inicio no avisa", async () => {
+  servidorFalso({
+    "GET /api/admin/sesion/": { status: 200, cuerpo: ANA },
+    [RUTA_COBRO]: { status: 500, cuerpo: "boom" },
+  });
+  const consultas = abrir("/admin");
+  await screen.findByRole("heading", { name: "Tus eventos" });
+  expect(screen.queryByText(AVISO_SIN_COBRO, { exact: false })).toBeNull();
+
+  await waitFor(() => expect(consultas.getQueryState(claveDatosCobro)?.status).toBe("error"));
+  await act(async () => {});
+
+  expect(screen.queryByText(AVISO_SIN_COBRO, { exact: false })).toBeNull();
 });

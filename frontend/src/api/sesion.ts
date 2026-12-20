@@ -8,7 +8,7 @@ export type Cuenta = components["schemas"]["CuentaSesion"];
 export const claveSesion = ["sesion"] as const;
 
 /** Ejecuta una llamada al servidor y convierte un fallo de red en un `ErrorApi` en español. */
-async function conRed<T>(llamada: () => Promise<T>): Promise<T> {
+export async function conRed<T>(llamada: () => Promise<T>): Promise<T> {
   try {
     return await llamada();
   } catch (error) {

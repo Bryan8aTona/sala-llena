@@ -1,5 +1,6 @@
 import { Link, Route, Routes } from "react-router";
 import { RutaProtegida } from "./componentes/RutaProtegida";
+import { DatosCobro } from "./paginas/admin/DatosCobro";
 import { Entrar } from "./paginas/admin/Entrar";
 import { InicioAdmin, MarcoAdmin, NoEncontrada } from "./paginas/admin/MarcoAdmin";
 
@@ -22,6 +23,7 @@ export function App() {
       <Route path="/admin" element={<RutaProtegida />}>
         <Route element={<MarcoAdmin />}>
           <Route index element={<InicioAdmin />} />
+          <Route path="datos-cobro" element={<DatosCobro />} />
           <Route path="*" element={<NoEncontrada />} />
         </Route>
       </Route>
