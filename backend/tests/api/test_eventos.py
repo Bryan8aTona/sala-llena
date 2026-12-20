@@ -31,6 +31,7 @@ CAMPOS = {
     "descripcion",
     "slug_publico",
     "estado",
+    "modalidad",
     "inicio",
     "cierre_apartados",
     "precio_base",

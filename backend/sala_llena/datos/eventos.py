@@ -15,6 +15,7 @@ from sala_llena.dominio.eventos import (
     VIGENCIA_DEFECTO,
     Estado,
 )
+from sala_llena.dominio.lugares import DIMENSION_MAX, Modalidad
 
 # Grupos del listado: lo próximo arriba, lo pendiente de fecha en medio, lo viejo al final.
 _PROXIMOS, _SIN_INICIO, _PASADOS = 0, 1, 2
@@ -42,7 +43,7 @@ class EventoQuerySet(DeCuentaQuerySet["Evento"]):
 
 
 class Evento(models.Model):
-    """Un evento con cupo limitado (RN-4). `modalidad`, `filas` y `columnas` llegan en #15."""
+    """Un evento con cupo limitado (RN-4)."""
 
     cuenta = models.ForeignKey(Cuenta, on_delete=models.PROTECT, related_name="eventos")
     nombre = models.CharField(max_length=120)
@@ -53,6 +54,15 @@ class Evento(models.Model):
         choices=[(estado.value, estado.value) for estado in Estado],
         default=Estado.BORRADOR.value,
     )
+    # Nula hasta configurar los lugares (RN-8). `filas` y `columnas` son solo de la numerada.
+    modalidad = models.CharField(  # noqa: DJ001 - nulo = sin configurar, no hay texto vacío
+        max_length=8,
+        null=True,
+        blank=True,
+        choices=[(modalidad.value, modalidad.value) for modalidad in Modalidad],
+    )
+    filas = models.PositiveSmallIntegerField(null=True, blank=True)
+    columnas = models.PositiveSmallIntegerField(null=True, blank=True)
     inicio = models.DateTimeField(null=True, blank=True)
     # Nulo = al inicio (RN-5).
     cierre_apartados = models.DateTimeField(null=True, blank=True)
@@ -92,6 +102,30 @@ class Evento(models.Model):
             models.CheckConstraint(
                 condition=Q(estado__in=[estado.value for estado in Estado]),
                 name="evento_estado_conocido",
+            ),
+            models.CheckConstraint(
+                condition=Q(modalidad__isnull=True)
+                | Q(modalidad__in=[modalidad.value for modalidad in Modalidad]),
+                name="evento_modalidad_conocida",
+            ),
+            # RN-9: la numerada tiene cuadrícula en rango; las demás, ninguna. Los `isnull` van
+            # explícitos porque un CHECK que da NULL se da por cumplido.
+            models.CheckConstraint(
+                condition=Q(
+                    modalidad__isnull=False,
+                    modalidad=Modalidad.NUMERADA.value,
+                    filas__isnull=False,
+                    filas__gte=1,
+                    filas__lte=DIMENSION_MAX,
+                    columnas__isnull=False,
+                    columnas__gte=1,
+                    columnas__lte=DIMENSION_MAX,
+                )
+                | (
+                    (Q(modalidad__isnull=True) | Q(modalidad=Modalidad.GENERAL.value))
+                    & Q(filas__isnull=True, columnas__isnull=True)
+                ),
+                name="evento_cuadricula_solo_en_numerada",
             ),
         ]
 

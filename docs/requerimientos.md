@@ -52,16 +52,16 @@ Fuente: `docs/brief.md`. Las horas se guardan en UTC y se muestran en hora de la
 - **Casos borde:** cambiar la modalidad con al menos un apartado o venta (en cualquier estado, incluidos vencidos y cancelados) se rechaza; un evento no puede mezclar modalidades.
 
 ### RN-9: Cuadrícula de lugares numerados
-- **Regla:** En modalidad numerada, el evento tiene una cuadrícula de filas y columnas. Cada celda es un lugar con etiqueta libre o una celda vacía (pasillo).
+- **Regla:** En modalidad numerada, el evento tiene una cuadrícula de filas y columnas, de hasta 50 × 50. Cada celda es un lugar con etiqueta libre, de hasta 20 caracteres, o una celda vacía (pasillo).
 - **Casos borde:** las etiquetas no se repiten dentro del evento (sin distinguir mayúsculas ni espacios al inicio o al final); una etiqueta vacía no es válida; una cuadrícula sin lugares no se puede publicar.
 
 ### RN-10: Cupo de entrada general
 - **Regla:** En entrada general, el evento tiene un cupo de N lugares. El sistema asigna cualquier lugar libre y quien compra no ve su número.
-- **Casos borde:** N es un entero mayor que cero; al apartar se pide una cantidad, no lugares concretos.
+- **Casos borde:** N es un entero de 1 a 1,000; al apartar se pide una cantidad, no lugares concretos.
 
 ### RN-11: Editar lugares con ocupación
 - **Regla:** Con lugares ocupados se pueden agregar lugares, cambiar precios y editar o quitar lugares libres. No se puede quitar ni cambiar la etiqueta de un lugar ocupado, ni bajar el cupo por debajo de los lugares ocupados.
-- **Casos borde:** convertir en pasillo una celda ocupada se rechaza; bajar el cupo exactamente al número de ocupados se permite.
+- **Casos borde:** convertir en pasillo una celda ocupada se rechaza, y mover un lugar ocupado a otra celda también (su precio sí se puede cambiar); bajar el cupo exactamente al número de ocupados se permite.
 
 ### RN-12: Precios
 - **Regla:** Cada evento tiene un precio base. En modalidad numerada, un lugar puede tener un precio propio que sustituye al base. El apartado guarda el precio de cada lugar al crearse y su total es la suma.

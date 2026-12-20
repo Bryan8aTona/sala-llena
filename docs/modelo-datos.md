@@ -40,7 +40,7 @@ Si la cuenta no tiene datos de cobro, ningún evento se puede publicar (RN-3, RN
 | `descripcion` | texto ≤ 1000 | Opcional; se muestra en la página pública |
 | `slug_publico` | texto ≤ 47, único | Ver «Slug público»; fijo desde que se crea |
 | `estado` | `borrador` · `publicado` · `pausado` | Empieza en `borrador` (RN-4). CHECK: uno de los tres valores |
-| `modalidad` | `numerada` · `general`, nulo | Nulo hasta configurarse; queda fija desde el primer apartado o venta (RN-8, Dominio). Llega en #15 con su migración |
+| `modalidad` | `numerada` · `general`, nulo | Nulo hasta configurarse; queda fija desde el primer apartado o venta (RN-8, Dominio) |
 | `inicio` | fecha y hora, nulo | Obligatorio para publicar (RN-4) |
 | `cierre_apartados` | fecha y hora, nulo | Nulo = `inicio`. CHECK: nulo, o `inicio` no nulo y `cierre_apartados ≤ inicio` (RN-5). Cerrar antes = guardar ahora |
 | `precio_base` | monto | Obligatorio al crear. CHECK ≥ 0 (RN-12) |
@@ -48,7 +48,7 @@ Si la cuenta no tiene datos de cobro, ningún evento se puede publicar (RN-3, RN
 | `vigencia_horas` | entero, 24 | CHECK entre 1 y 720 (RN-20) |
 | `prorroga_horas` | entero, 48 | CHECK entre 1 y 720 (RN-21) |
 | `pregunta_nota` | texto ≤ 200 | Vacío = el formulario no pide nota (RN-13) |
-| `filas`, `columnas` | entero, nulo | Solo en numerada. CHECK > 0 si no son nulos (RN-9). Llegan en #15 con su migración |
+| `filas`, `columnas` | entero, nulo | Solo en numerada. CHECK: `modalidad = numerada` si y solo si ambos son no nulos y están entre 1 y 50 (RN-9) |
 | `creado_en` | fecha y hora | — |
 
 Los apartados en línea están abiertos solo si `estado = publicado` y ahora < `cierre_apartados` (o `inicio` si es nulo) (RN-4, RN-5, Dominio). El cupo de entrada general no se guarda: es el número de lugares activos (RN-10).
@@ -58,7 +58,7 @@ Los apartados en línea están abiertos solo si `estado = publicado` y ahora < `
 | --- | --- | --- |
 | `evento` | FK → Evento | — |
 | `etiqueta` | texto ≤ 20 | No vacía después de quitar espacios (RN-9) |
-| `etiqueta_normalizada` | texto ≤ 20 | `casefold` y sin espacios al inicio ni al final |
+| `etiqueta_normalizada` | texto ≤ 60 | `casefold` y sin espacios al inicio ni al final. Más ancha que `etiqueta`: `casefold` puede alargar («ß» → «ss») |
 | `fila`, `columna` | entero ≥ 0, nulo | Nulos en entrada general. Dominio: dentro de `filas × columnas` |
 | `precio` | monto, nulo | Nulo = `precio_base`. CHECK ≥ 0 (RN-12) |
 | `activo` | booleano | Quitar un lugar libre = `activo = false` (RN-11) |
@@ -68,6 +68,9 @@ Los apartados en línea están abiertos solo si `estado = publicado` y ahora < `
 - Un pasillo es una celda sin lugar.
 - En entrada general se crean N lugares con etiquetas internas «1…N» que quien compra no ve ([ADR 0005](decisiones/0005-lugares-como-filas-en-ambas-modalidades.md)).
 - Dominio (RN-11): no se desactiva, ni cambia de etiqueta o celda, un lugar ocupado; el cupo no baja de los ocupados.
+- Cupo (RN-10): subirlo crea los números libres más bajos; bajarlo desactiva los libres de número más alto.
+- Al configurar, los lugares que cambian de etiqueta o celda se desactivan y se reactivan ya actualizados, en una sola transacción: los índices únicos parciales no admiten verificación diferida y así dos lugares pueden intercambiarse. Quitar o cambiar de modalidad desactiva, nunca borra.
+- La ocupación sale de `datos/ocupacion.py` (`ocupacion_de`); hasta #19 responde «nada ocupado y sin apartados».
 
 ### Apartado
 Una sola entidad para los apartados en línea y las ventas manuales ([ADR 0006](decisiones/0006-apartados-y-ventas-en-una-entidad.md)).

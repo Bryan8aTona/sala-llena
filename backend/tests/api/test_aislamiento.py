@@ -23,6 +23,7 @@ from rest_framework.test import APIClient
 from sala_llena.aplicacion.eventos import crear_evento
 from sala_llena.datos.cuentas import Cuenta
 from sala_llena.datos.eventos import Evento
+from sala_llena.datos.lugares import Lugar
 
 PREFIJO_ADMIN = "api/admin/"
 METODOS_ESTANDAR = ("DELETE", "GET", "PATCH", "POST", "PUT")
@@ -77,6 +78,11 @@ def _guardado(evento: Evento) -> dict[str, Any]:
     return dict(Evento.objects.filter(pk=evento.pk).values().get())
 
 
+def _guardado_con_lugares(evento: Evento) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    lugares = Lugar.objects.filter(evento=evento).order_by("id").values()
+    return _guardado(evento), [dict(lugar) for lugar in lugares]
+
+
 AISLADAS: dict[str, Caso] = {
     "admin-eventos": Caso(
         tipo="coleccion",
@@ -95,6 +101,15 @@ AISLADAS: dict[str, Caso] = {
         argumentos_inexistentes={"pk": 999_999_999},
         estado=_guardado,
         cuerpo={"nombre": "Robado por Beto"},
+    ),
+    "admin-evento-lugares": Caso(
+        tipo="detalle",
+        metodos=("GET", "PUT"),
+        crear=_evento_de,
+        argumentos=lambda evento: {"pk": evento.pk},
+        argumentos_inexistentes={"pk": 999_999_999},
+        estado=_guardado_con_lugares,
+        cuerpo={"modalidad": "general", "cupo": 5},
     ),
 }
 
