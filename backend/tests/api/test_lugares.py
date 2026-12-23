@@ -317,3 +317,22 @@ def test_put_sin_token_csrf_responde_403(cuenta_a: Cuenta, evento: Evento, clien
     assert respuesta.status_code == 403
     assert respuesta.json() == {"detail": MENSAJE_CSRF}
     assert not Lugar.objects.exists()
+
+
+def test_numerada_sin_lugares_en_un_evento_publicado_responde_400(
+    pedir: Pedir, evento: Evento
+) -> None:  # RN-4, RN-9
+    pedir("PATCH", f"/api/admin/eventos/{evento.pk}/", {"inicio": "2099-03-15T20:00"})
+    assert pedir("PUT", ruta(evento), numerada(celda(0, "A1"))).status_code == 200
+    pedir(
+        "PUT",
+        "/api/admin/datos-cobro/",
+        {"banco": "BBVA", "titular": "Ana", "cuenta_o_clabe": "032180000118359719"},
+    )
+    assert pedir("POST", f"/api/admin/eventos/{evento.pk}/publicar/").status_code == 200
+
+    respuesta = pedir("PUT", ruta(evento), numerada())
+
+    assert respuesta.status_code == 400
+    assert respuesta.json() == {"lugares": ["Un evento publicado necesita al menos un lugar."]}
+    assert Lugar.objects.filter(evento=evento).activos().count() == 1

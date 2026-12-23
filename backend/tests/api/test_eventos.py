@@ -1,5 +1,5 @@
-"""API de eventos: listar, crear, ver y editar (spec 0002; RN-1, RN-4, RN-5, RN-12, RN-15, RN-20,
-RN-21, RNF-9, RNF-10)."""
+"""API de eventos: listar, crear, ver, editar y cambiar de estado (specs 0002 y 0005; RN-1, RN-3,
+RN-4, RN-5, RN-9, RN-12, RN-15, RN-20, RN-21, RNF-9, RNF-10)."""
 
 import json
 import re
@@ -40,6 +40,7 @@ CAMPOS = {
     "prorroga_horas",
     "pregunta_nota",
     "creado_en",
+    "apartados_abiertos",
 }
 FORMATO_SLUG = re.compile(r"^funcion-de-marzo-[2-9a-hjkmnp-z]{6}$")  # alfabeto sin 0, o, 1, i, l
 
@@ -689,3 +690,256 @@ def test_el_precio_en_la_base_es_un_decimal(ana: Sesion) -> None:  # RNF-8
     evento = crear(ana, precio_base="150.5")
 
     assert Evento.objects.get(pk=evento["id"]).precio_base == Decimal("150.50")
+
+
+# --- Publicar, pausar, reanudar y cerrar (spec 0005) ---------------------------------------------
+
+FUTURO = "2099-03-15T20:00"
+COBRO = {
+    "banco": "BBVA",
+    "titular": "Ana",
+    "cuenta_o_clabe": "032180000118359719",
+    "instrucciones": "",
+}
+ACCIONES = ("publicar", "pausar", "reanudar", "cerrar")
+M_PUBLICA_PRIMERO = "Publica el evento primero."
+M_EN_PAUSA = "El evento está en pausa. Reanúdalo para abrir los apartados."
+
+
+def accion(sesion: Sesion, evento: dict[str, Any], nombre: str) -> Respuesta:
+    return sesion.post(f"{ruta(evento)}{nombre}/", None)
+
+
+def completo(sesion: Sesion) -> dict[str, Any]:
+    """Un evento en borrador listo para publicar: inicio, lugares y datos de cobro."""
+    evento = crear(sesion, inicio=FUTURO)
+    lugares = sesion.pedir("PUT", f"{ruta(evento)}lugares/", {"modalidad": "general", "cupo": 80})
+    assert lugares.status_code == 200, lugares.content
+    assert sesion.pedir("PUT", "/api/admin/datos-cobro/", COBRO).status_code == 200
+    return evento
+
+
+def publicado(sesion: Sesion) -> dict[str, Any]:
+    evento = completo(sesion)
+    assert accion(sesion, evento, "publicar").status_code == 200
+    return evento
+
+
+@pytest.mark.parametrize("nombre", ACCIONES)
+def test_las_acciones_sin_sesion_responden_401(nombre: str) -> None:  # RN-1
+    respuesta = APIClient(enforce_csrf_checks=True).post(f"{RUTA}1/{nombre}/")
+
+    assert respuesta.status_code == 401
+
+
+@pytest.mark.parametrize("nombre", ACCIONES)
+def test_las_acciones_sin_token_csrf_responden_403(
+    ana: Sesion, cuenta_a: Cuenta, cliente_de: Any, nombre: str
+) -> None:
+    evento = crear(ana)
+    cliente = cliente_de(cuenta_a)
+
+    respuesta = cliente.post(f"{ruta(evento)}{nombre}/")
+
+    assert respuesta.status_code == 403
+    assert respuesta.json() == {"detail": MENSAJE_CSRF}
+
+
+@pytest.mark.parametrize("nombre", ACCIONES)
+def test_las_acciones_con_un_id_inexistente_responden_404(ana: Sesion, nombre: str) -> None:
+    assert ana.post(f"{RUTA}999999999/{nombre}/", None).status_code == 404
+
+
+@pytest.mark.parametrize("nombre", ACCIONES)
+@pytest.mark.parametrize("metodo", ["GET", "PUT", "PATCH", "DELETE"])
+def test_las_acciones_solo_aceptan_post(ana: Sesion, nombre: str, metodo: str) -> None:
+    evento = crear(ana)
+
+    assert ana.pedir(metodo, f"{ruta(evento)}{nombre}/", {}).status_code == 405
+
+
+def test_publicar_un_evento_completo_responde_el_evento(ana: Sesion) -> None:  # RN-4
+    evento = completo(ana)
+
+    respuesta = accion(ana, evento, "publicar")
+
+    assert respuesta.status_code == 200
+    cuerpo = respuesta.json()
+    assert set(cuerpo) == CAMPOS
+    assert (cuerpo["id"], cuerpo["estado"], cuerpo["apartados_abiertos"]) == (
+        evento["id"],
+        "publicado",
+        True,
+    )
+
+
+def test_publicar_ignora_el_cuerpo(ana: Sesion) -> None:  # RN-4
+    evento = completo(ana)
+
+    respuesta = ana.post(f"{ruta(evento)}publicar/", {"estado": "pausado", "x": 1})
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["estado"] == "publicado"
+
+
+def test_publicar_incompleto_dice_todo_lo_que_falta(ana: Sesion) -> None:  # RN-3, RN-4
+    evento = crear(ana)
+
+    respuesta = accion(ana, evento, "publicar")
+
+    assert respuesta.status_code == 400
+    assert respuesta.json() == {
+        "inicio": ["Pon la fecha de inicio."],
+        "lugares": ["Configura los lugares del evento."],
+        "datos_cobro": ["Agrega tus datos de cobro."],
+    }
+    assert ana.get(ruta(evento)).json()["estado"] == "borrador"
+
+
+def test_publicar_sin_datos_de_cobro_dice_solo_eso(ana: Sesion) -> None:  # RN-3
+    evento = crear(ana, inicio=FUTURO)
+    ana.pedir("PUT", f"{ruta(evento)}lugares/", {"modalidad": "general", "cupo": 5})
+
+    respuesta = accion(ana, evento, "publicar")
+
+    assert respuesta.status_code == 400
+    assert respuesta.json() == {"datos_cobro": ["Agrega tus datos de cobro."]}
+
+
+def test_publicar_numerada_sin_lugares_lo_dice(ana: Sesion) -> None:  # RN-9
+    evento = crear(ana, inicio=FUTURO)
+    ana.pedir(
+        "PUT",
+        f"{ruta(evento)}lugares/",
+        {"modalidad": "numerada", "filas": 2, "columnas": 2, "lugares": []},
+    )
+    ana.pedir("PUT", "/api/admin/datos-cobro/", COBRO)
+
+    respuesta = accion(ana, evento, "publicar")
+
+    assert respuesta.status_code == 400
+    assert respuesta.json() == {"lugares": ["La cuadrícula no tiene lugares."]}
+
+
+def test_repetir_publicar_responde_200_igual(ana: Sesion) -> None:  # RN-4
+    evento = publicado(ana)
+    antes = ana.get(ruta(evento)).json()
+
+    respuesta = accion(ana, evento, "publicar")
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == antes
+
+
+def test_pausar_y_reanudar(ana: Sesion) -> None:  # RN-4
+    evento = publicado(ana)
+
+    pausado = accion(ana, evento, "pausar").json()
+    assert (pausado["estado"], pausado["apartados_abiertos"]) == ("pausado", False)
+
+    reanudado = accion(ana, evento, "reanudar").json()
+    assert (reanudado["estado"], reanudado["apartados_abiertos"]) == ("publicado", True)
+
+
+def test_repetir_pausar_y_reanudar_responde_200(ana: Sesion) -> None:  # RN-4
+    evento = publicado(ana)
+
+    assert accion(ana, evento, "reanudar").json()["estado"] == "publicado"
+    accion(ana, evento, "pausar")
+    assert accion(ana, evento, "pausar").json()["estado"] == "pausado"
+
+
+@pytest.mark.parametrize("nombre", ["pausar", "reanudar", "cerrar"])
+def test_pausar_reanudar_o_cerrar_un_borrador_responde_409(
+    ana: Sesion, nombre: str
+) -> None:  # RN-4
+    evento = completo(ana)
+
+    respuesta = accion(ana, evento, nombre)
+
+    assert respuesta.status_code == 409
+    assert respuesta.json() == {"detail": M_PUBLICA_PRIMERO}
+
+
+def test_publicar_un_evento_en_pausa_responde_409(ana: Sesion) -> None:  # RN-4
+    evento = publicado(ana)
+    accion(ana, evento, "pausar")
+
+    respuesta = accion(ana, evento, "publicar")
+
+    assert respuesta.status_code == 409
+    assert respuesta.json() == {"detail": M_EN_PAUSA}
+
+
+def test_cerrar_fija_el_cierre_y_cierra_los_apartados(ana: Sesion) -> None:  # RN-5
+    evento = publicado(ana)
+
+    cuerpo = accion(ana, evento, "cerrar").json()
+
+    assert cuerpo["cierre_apartados"] is not None
+    assert cuerpo["cierre_apartados"].endswith("-06:00")
+    assert cuerpo["apartados_abiertos"] is False
+    assert cuerpo["estado"] == "publicado"
+
+
+def test_cerrar_otra_vez_no_mueve_el_cierre(ana: Sesion) -> None:  # RN-5
+    evento = publicado(ana)
+    primero = accion(ana, evento, "cerrar").json()
+
+    segundo = accion(ana, evento, "cerrar").json()
+
+    assert segundo["cierre_apartados"] == primero["cierre_apartados"]
+
+
+def test_mover_el_cierre_a_futuro_reabre_los_apartados(ana: Sesion) -> None:  # RN-5
+    evento = publicado(ana)
+    accion(ana, evento, "cerrar")
+
+    reabierto = ana.patch(ruta(evento), {"cierre_apartados": "2099-03-15T18:00"})
+
+    assert reabierto.status_code == 200
+    assert reabierto.json()["apartados_abiertos"] is True
+
+
+def test_un_cierre_despues_del_inicio_sigue_siendo_400(ana: Sesion) -> None:  # RN-5
+    evento = publicado(ana)
+
+    respuesta = ana.patch(ruta(evento), {"cierre_apartados": "2099-03-16T18:00"})
+
+    assert respuesta.status_code == 400
+    assert "cierre_apartados" in respuesta.json()
+
+
+def test_quitar_el_inicio_de_un_evento_publicado_responde_400(ana: Sesion) -> None:  # RN-4
+    evento = publicado(ana)
+
+    respuesta = ana.patch(ruta(evento), {"inicio": None})
+
+    assert respuesta.status_code == 400
+    assert respuesta.json() == {"inicio": ["Un evento publicado necesita fecha de inicio."]}
+    assert ana.get(ruta(evento)).json()["inicio"] is not None
+
+
+def test_apartados_abiertos_aparece_en_todas_las_respuestas_del_evento(ana: Sesion) -> None:  # RN-4
+    creado = ana.post(RUTA, minimo(inicio=FUTURO))
+    assert creado.json()["apartados_abiertos"] is False  # en borrador no hay apartados
+
+    evento = creado.json()
+    assert ana.get(ruta(evento)).json()["apartados_abiertos"] is False
+    assert ana.patch(ruta(evento), {"nombre": "Otro"}).json()["apartados_abiertos"] is False
+    assert ana.get(RUTA).json()[0]["apartados_abiertos"] is False
+
+
+def test_apartados_abiertos_en_el_listado_de_un_evento_publicado(ana: Sesion) -> None:  # RN-4
+    evento = publicado(ana)
+
+    listado = ana.get(RUTA).json()
+
+    assert [(e["id"], e["apartados_abiertos"]) for e in listado] == [(evento["id"], True)]
+
+
+def test_apartados_abiertos_es_de_solo_lectura(ana: Sesion) -> None:  # RN-4
+    respuesta = ana.post(RUTA, minimo(apartados_abiertos=True))
+
+    assert respuesta.status_code == 201
+    assert respuesta.json()["apartados_abiertos"] is False

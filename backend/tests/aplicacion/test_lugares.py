@@ -12,7 +12,14 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from sala_llena.aplicacion import lugares as casos
-from sala_llena.aplicacion.eventos import EventoNoEncontrado, crear_evento
+from sala_llena.aplicacion.cobro import guardar_datos_cobro
+from sala_llena.aplicacion.eventos import (
+    EventoNoEncontrado,
+    crear_evento,
+    editar_evento,
+    pausar_evento,
+    publicar_evento,
+)
 from sala_llena.aplicacion.lugares import (
     PedidoGeneral,
     PedidoNumerada,
@@ -295,3 +302,52 @@ def test_ver_los_lugares_no_consulta_mas_por_tener_mas(cuenta_a: Cuenta) -> None
         consultas.append(len(contexto))
 
     assert consultas[0] == consultas[1]
+
+
+# --- Un evento publicado no se queda sin lugares (RN-4, RN-9) ------------------------------------
+
+
+def publicar_con_inicio(cuenta: Cuenta, evento: Evento) -> None:
+    editar_evento(cuenta, evento.pk, {"inicio": datetime(2027, 3, 15, 2, 0, tzinfo=UTC)})
+    guardar_datos_cobro(
+        cuenta, banco="BBVA", titular="Ana", cuenta_o_clabe="032180000118359719", instrucciones=""
+    )
+    publicar_evento(cuenta, evento.pk)
+
+
+@pytest.mark.parametrize("pausar", [False, True])
+def test_numerada_sin_lugares_en_un_evento_publicado_se_rechaza(
+    cuenta_a: Cuenta, pausar: bool
+) -> None:  # RN-4, RN-9
+    evento = evento_de(cuenta_a)
+    configurar_lugares(cuenta_a, evento.pk, numerada(pedido("A1", 0)), AHORA)
+    publicar_con_inicio(cuenta_a, evento)
+    if pausar:
+        pausar_evento(cuenta_a, evento.pk)
+    antes = activos(evento)
+
+    with pytest.raises(LugaresInvalidos) as error:
+        configurar_lugares(cuenta_a, evento.pk, numerada(), AHORA)
+
+    assert error.value.errores == {"lugares": ["Un evento publicado necesita al menos un lugar."]}
+    assert activos(evento) == antes
+
+
+def test_numerada_sin_lugares_en_un_borrador_se_guarda(cuenta_a: Cuenta) -> None:  # RN-4, RN-9
+    evento = evento_de(cuenta_a)
+    configurar_lugares(cuenta_a, evento.pk, numerada(pedido("A1", 0)), AHORA)
+
+    configurar_lugares(cuenta_a, evento.pk, numerada(), AHORA)
+
+    assert activos(evento) == {}
+
+
+def test_cambiar_a_general_en_un_evento_publicado_se_permite(cuenta_a: Cuenta) -> None:  # RN-4
+    evento = evento_de(cuenta_a)
+    configurar_lugares(cuenta_a, evento.pk, numerada(pedido("A1", 0)), AHORA)
+    publicar_con_inicio(cuenta_a, evento)
+
+    estado = configurar_lugares(cuenta_a, evento.pk, PedidoGeneral(10), AHORA)
+
+    assert estado.modalidad == Modalidad.GENERAL
+    assert estado.cupo == 10

@@ -12,6 +12,7 @@ clasifiques:
 import json
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -21,7 +22,8 @@ from django.urls.converters import IntConverter, UUIDConverter
 from rest_framework.test import APIClient
 
 from sala_llena.aplicacion.cobro import guardar_datos_cobro
-from sala_llena.aplicacion.eventos import crear_evento
+from sala_llena.aplicacion.eventos import crear_evento, pausar_evento, publicar_evento
+from sala_llena.aplicacion.lugares import PedidoGeneral, configurar_lugares
 from sala_llena.datos.cobro import DatosCobro
 from sala_llena.datos.cuentas import Cuenta
 from sala_llena.datos.eventos import Evento
@@ -85,6 +87,42 @@ def _guardado_con_lugares(evento: Evento) -> tuple[dict[str, Any], list[dict[str
     return _guardado(evento), [dict(lugar) for lugar in lugares]
 
 
+def _completo_de(cuenta: Cuenta) -> Evento:
+    """Borrador con inicio, lugares y datos de cobro: `publicar` sí lo cambiaría."""
+    evento = crear_evento(
+        cuenta,
+        nombre="Evento secreto de Ana",
+        precio_base=Decimal("150.00"),
+        inicio=datetime(2099, 3, 15, 20, 0, tzinfo=UTC),
+    )
+    configurar_lugares(cuenta, evento.pk, PedidoGeneral(10), datetime.now(UTC))
+    _datos_cobro_de(cuenta)
+    return evento
+
+
+def _publicado_de(cuenta: Cuenta) -> Evento:
+    evento = _completo_de(cuenta)
+    publicar_evento(cuenta, evento.pk)
+    return evento
+
+
+def _pausado_de(cuenta: Cuenta) -> Evento:
+    evento = _publicado_de(cuenta)
+    pausar_evento(cuenta, evento.pk)
+    return evento
+
+
+def _accion_aislada(crear: Callable[[Cuenta], Evento]) -> Caso:
+    return Caso(
+        tipo="detalle",
+        metodos=("POST",),
+        crear=crear,
+        argumentos=lambda evento: {"pk": evento.pk},
+        argumentos_inexistentes={"pk": 999_999_999},
+        estado=_guardado,
+    )
+
+
 def _datos_cobro_de(cuenta: Cuenta) -> DatosCobro:
     return guardar_datos_cobro(
         cuenta,
@@ -127,6 +165,10 @@ AISLADAS: dict[str, Caso] = {
         estado=_guardado_con_lugares,
         cuerpo={"modalidad": "general", "cupo": 5},
     ),
+    "admin-evento-publicar": _accion_aislada(_completo_de),
+    "admin-evento-pausar": _accion_aislada(_publicado_de),
+    "admin-evento-reanudar": _accion_aislada(_pausado_de),
+    "admin-evento-cerrar": _accion_aislada(_publicado_de),
     # B aún no tiene datos: su GET da 404; su PUT crea los suyos y no toca los de A.
     "admin-datos-cobro": Caso(
         tipo="singular",
