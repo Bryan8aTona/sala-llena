@@ -86,6 +86,8 @@ El mapa de lugares, el resumen y la búsqueda calculan el estado efectivo al ins
 | Administración | `datos-cobro/` (`GET` ver, 404 si aún no hay; `PUT` crear o reemplazar; sin borrar) · `eventos/` (listar, crear, ver y editar; sin borrar; y acciones `publicar`, `pausar`, `reanudar`, `cerrar`, `duplicar`) · `eventos/{id}/lugares/` (`GET` ver y `PUT` configurar el estado completo: modalidad, cuadrícula y lugares, o cupo) · `eventos/{id}/apartados/` (búsqueda y acciones `confirmar`, `cancelar`, `reactivar`) · `eventos/{id}/ventas/` (registrar y `anular`) · `eventos/{id}/gastos/` · `eventos/{id}/resumen/` · `eventos/{id}/entrada/?q=` · `asignaciones/{id}/llegada/` (POST registra, DELETE deshace) · `eventos/{id}/lista-entrada.csv` · `eventos/{id}/historial/` |
 | Comando | `python manage.py crear_cuenta` (RN-2) |
 
+Las acciones `publicar`, `pausar`, `reanudar` y `cerrar` son `POST` sin cuerpo y responden el evento completo. `publicar` responde 400 con una clave por requisito que falta (`inicio`, `lugares`, `datos_cobro`); las cuatro responden 409 con `detail` cuando la acción no aplica al estado (RN-4, RN-5). Repetir una acción responde 200 sin cambios. El evento trae `apartados_abiertos`, calculado en el servidor con la hora del servidor: las pantallas y apartar usan esa misma regla.
+
 Todas las rutas de administración van bajo `/api/admin/`. El CSV se entrega en UTF-8 con BOM para que Excel muestre bien acentos y «ñ» (RN-30). La página pública de un evento en borrador responde «no disponible» (RN-4) y nunca incluye nombres, teléfonos, notas, referencias ni datos de cobro (RNF-6).
 
 ### Sesión de administración

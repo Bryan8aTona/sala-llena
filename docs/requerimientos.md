@@ -33,11 +33,11 @@ Fuente: `docs/brief.md`. Las horas se guardan en UTC y se muestran en hora de la
 
 ### RN-4: Estado inicial y publicación
 - **Regla:** Un evento nuevo empieza en `borrador`. Mientras está en borrador, su enlace público responde «no disponible». La persona organizadora lo publica, lo pausa y lo reanuda.
-- **Casos borde:** en borrador y en pausa sí se registran ventas manuales; pausar no afecta apartados existentes (pueden avisar, cancelar, pagarse y vencer); publicar requiere fecha de inicio, modalidad configurada y datos de cobro.
+- **Casos borde:** en borrador y en pausa sí se registran ventas manuales; pausar no afecta apartados existentes (pueden avisar, cancelar, pagarse y vencer); publicar requiere fecha de inicio, modalidad configurada, al menos un lugar y datos de cobro (si falta algo, la respuesta dice qué); un evento publicado o en pausa no puede quedarse sin fecha de inicio ni con la cuadrícula sin lugares; repetir una acción (publicar un evento ya publicado, pausar uno ya en pausa) no cambia nada; un evento en pausa se reanuda, no se publica; pausar, reanudar y cerrar apartados solo aplican a un evento ya publicado; los apartados están abiertos solo con el evento publicado y antes del cierre.
 
 ### RN-5: Fecha de cierre de apartados en línea
 - **Regla:** Cada evento tiene fecha de cierre de apartados en línea; por defecto, su inicio. Cerrar antes equivale a mover la fecha de cierre a ahora.
-- **Casos borde:** la fecha de cierre no puede ser posterior al inicio, y sin fecha de inicio no puede haber fecha de cierre (quitar el inicio de un evento con cierre se rechaza); después del cierre no se crean apartados en línea, pero los existentes siguen pudiendo avisar, cancelarse y confirmarse; mover la fecha de cierre a futuro (sin pasar del inicio) reabre los apartados.
+- **Casos borde:** «cerrar apartados» solo aplica con el evento publicado o en pausa, y si los apartados ya están cerrados por fecha no cambia nada (no se mueve un cierre pasado); un evento publicado con el inicio ya pasado tiene los apartados cerrados; la fecha de cierre no puede ser posterior al inicio, y sin fecha de inicio no puede haber fecha de cierre (quitar el inicio de un evento con cierre se rechaza); después del cierre no se crean apartados en línea, pero los existentes siguen pudiendo avisar, cancelarse y confirmarse; mover la fecha de cierre a futuro (sin pasar del inicio) reabre los apartados.
 
 ### RN-6: Duplicar evento
 - **Regla:** Duplicar crea un evento en `borrador` con la misma configuración (modalidad, precios, vigencia, prórroga, pregunta de la nota, máximo por apartado), la misma cuadrícula o cupo y la misma lista de gastos.
