@@ -240,8 +240,8 @@ class VistaEventos(APIView):
         responses={200: EventoSerializer(many=True), 401: ErrorSerializer},
     )
     def get(self, request: Request) -> Response:
-        eventos = listar_eventos(_cuenta(request), timezone.now())
         ahora = timezone.now()
+        eventos = listar_eventos(_cuenta(request), ahora)
         return Response(EventoSerializer(eventos, many=True, context={"ahora": ahora}).data)
 
     @extend_schema(
