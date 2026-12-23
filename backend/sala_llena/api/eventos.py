@@ -1,4 +1,5 @@
-"""`/api/admin/eventos/`: listar, crear, ver y editar eventos (spec 0002; RN-1, RNF-10).
+"""`/api/admin/eventos/`: listar, crear, ver y editar eventos, y publicar, pausar, reanudar y
+cerrar apartados (specs 0002 y 0005; RN-1, RN-4, RN-5, RNF-10).
 
 Los serializers validan la forma (tipo, longitud, obligatorio); las reglas (precio ≥ 0, rangos,
 cierre ≤ inicio) las valida el dominio. Los mensajes se declaran aquí porque DRF trata de usted.
@@ -9,9 +10,10 @@ from decimal import Decimal
 from typing import Any
 
 from django.utils import timezone
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema, extend_schema_field
 from rest_framework import serializers, status
-from rest_framework.exceptions import NotFound, ParseError, ValidationError
+from rest_framework.exceptions import APIException, NotFound, ParseError, ValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -19,14 +21,19 @@ from rest_framework.views import APIView
 from sala_llena.api.sesion import ErrorSerializer
 from sala_llena.aplicacion.eventos import (
     EventoNoEncontrado,
+    apartados_abiertos,
+    cerrar_apartados,
     crear_evento,
     editar_evento,
     listar_eventos,
     obtener_evento,
+    pausar_evento,
+    publicar_evento,
+    reanudar_evento,
 )
 from sala_llena.datos.cuentas import Cuenta
 from sala_llena.datos.eventos import Evento
-from sala_llena.dominio.eventos import EventoInvalido
+from sala_llena.dominio.eventos import EventoInvalido, NoSePuedePublicar, TransicionInvalida
 
 MENSAJE_NULO = "Este campo no puede quedar vacío."
 MENSAJE_FECHA = "Escribe una fecha y hora válidas."
@@ -104,7 +111,13 @@ def _texto(maximo: int, mensaje_largo: str) -> serializers.CharField:
 
 
 class EventoSerializer(serializers.ModelSerializer[Evento]):
-    """El evento tal como lo ve la persona organizadora."""
+    """El evento tal como lo ve la persona organizadora.
+
+    Exige `context["ahora"]`: `apartados_abiertos` se calcula con la hora del servidor, una sola por
+    petición (RNF-9), para que ninguna pantalla repita la regla (RN-4, RN-5).
+    """
+
+    apartados_abiertos = serializers.SerializerMethodField()
 
     class Meta:
         model = Evento
@@ -123,8 +136,13 @@ class EventoSerializer(serializers.ModelSerializer[Evento]):
             "prorroga_horas",
             "pregunta_nota",
             "creado_en",
+            "apartados_abiertos",
         )
         read_only_fields = fields
+
+    @extend_schema_field(OpenApiTypes.BOOL)
+    def get_apartados_abiertos(self, evento: Evento) -> bool:
+        return apartados_abiertos(evento, self.context["ahora"])
 
 
 class _CamposOpcionales(serializers.Serializer[Any]):
@@ -182,6 +200,22 @@ class ErrorEventoSerializer(serializers.Serializer[Any]):
     detail = serializers.CharField(required=False)
 
 
+class ErrorPublicarSerializer(serializers.Serializer[Any]):
+    """400 de `publicar`: una lista de mensajes por cada requisito que falta."""
+
+    inicio = serializers.ListField(child=serializers.CharField(), required=False)
+    lugares = serializers.ListField(child=serializers.CharField(), required=False)
+    datos_cobro = serializers.ListField(child=serializers.CharField(), required=False)
+
+
+class Conflicto(APIException):
+    """409: la acción no aplica al estado del evento. `detail` dice qué hacer."""
+
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = "La acción no aplica al estado del evento."
+    default_code = "conflicto"
+
+
 def _cuenta(request: Request) -> Cuenta:
     cuenta = request.user
     assert isinstance(cuenta, Cuenta)
@@ -206,8 +240,9 @@ class VistaEventos(APIView):
         responses={200: EventoSerializer(many=True), 401: ErrorSerializer},
     )
     def get(self, request: Request) -> Response:
-        eventos = listar_eventos(_cuenta(request), timezone.now())
-        return Response(EventoSerializer(eventos, many=True).data)
+        ahora = timezone.now()
+        eventos = listar_eventos(_cuenta(request), ahora)
+        return Response(EventoSerializer(eventos, many=True, context={"ahora": ahora}).data)
 
     @extend_schema(
         summary="Crear un evento",
@@ -226,7 +261,8 @@ class VistaEventos(APIView):
             evento = crear_evento(_cuenta(request), **datos.validated_data)
         except EventoInvalido as error:
             raise _como_validacion(error) from error
-        return Response(EventoSerializer(evento).data, status=status.HTTP_201_CREATED)
+        cuerpo = EventoSerializer(evento, context={"ahora": timezone.now()}).data
+        return Response(cuerpo, status=status.HTTP_201_CREATED)
 
 
 class VistaEvento(APIView):
@@ -239,7 +275,7 @@ class VistaEvento(APIView):
             evento = obtener_evento(_cuenta(request), pk)
         except EventoNoEncontrado as error:
             raise NotFound from error
-        return Response(EventoSerializer(evento).data)
+        return Response(EventoSerializer(evento, context={"ahora": timezone.now()}).data)
 
     @extend_schema(
         summary="Editar un evento",
@@ -261,4 +297,102 @@ class VistaEvento(APIView):
             raise NotFound from error
         except EventoInvalido as error:
             raise _como_validacion(error) from error
-        return Response(EventoSerializer(evento).data)
+        return Response(EventoSerializer(evento, context={"ahora": timezone.now()}).data)
+
+
+class _VistaAccion(APIView):
+    """Una acción sobre el estado del evento: sin cuerpo (se ignora), responde el `Evento`."""
+
+    def ejecutar(self, cuenta: Cuenta, evento_id: int, ahora: datetime) -> Evento:
+        raise NotImplementedError
+
+    def post(self, request: Request, pk: int) -> Response:
+        ahora = timezone.now()
+        try:
+            evento = self.ejecutar(_cuenta(request), pk, ahora)
+        except EventoNoEncontrado as error:
+            raise NotFound from error
+        except TransicionInvalida as error:
+            raise Conflicto(error.mensaje) from error
+        except NoSePuedePublicar as error:
+            raise ValidationError(
+                {clave: [mensaje] for clave, mensaje in error.errores.items()}
+            ) from error
+        return Response(EventoSerializer(evento, context={"ahora": ahora}).data)
+
+
+class VistaPublicar(_VistaAccion):
+    @extend_schema(
+        summary="Publicar un evento",
+        request=None,
+        responses={
+            200: EventoSerializer,
+            400: ErrorPublicarSerializer,
+            401: ErrorSerializer,
+            403: ErrorSerializer,
+            404: ErrorSerializer,
+            409: ErrorSerializer,
+        },
+    )
+    def post(self, request: Request, pk: int) -> Response:
+        return super().post(request, pk)
+
+    def ejecutar(self, cuenta: Cuenta, evento_id: int, ahora: datetime) -> Evento:
+        return publicar_evento(cuenta, evento_id)
+
+
+class VistaPausar(_VistaAccion):
+    @extend_schema(
+        summary="Pausar un evento",
+        request=None,
+        responses={
+            200: EventoSerializer,
+            401: ErrorSerializer,
+            403: ErrorSerializer,
+            404: ErrorSerializer,
+            409: ErrorSerializer,
+        },
+    )
+    def post(self, request: Request, pk: int) -> Response:
+        return super().post(request, pk)
+
+    def ejecutar(self, cuenta: Cuenta, evento_id: int, ahora: datetime) -> Evento:
+        return pausar_evento(cuenta, evento_id)
+
+
+class VistaReanudar(_VistaAccion):
+    @extend_schema(
+        summary="Reanudar un evento en pausa",
+        request=None,
+        responses={
+            200: EventoSerializer,
+            401: ErrorSerializer,
+            403: ErrorSerializer,
+            404: ErrorSerializer,
+            409: ErrorSerializer,
+        },
+    )
+    def post(self, request: Request, pk: int) -> Response:
+        return super().post(request, pk)
+
+    def ejecutar(self, cuenta: Cuenta, evento_id: int, ahora: datetime) -> Evento:
+        return reanudar_evento(cuenta, evento_id)
+
+
+class VistaCerrar(_VistaAccion):
+    @extend_schema(
+        summary="Cerrar los apartados en línea",
+        request=None,
+        responses={
+            200: EventoSerializer,
+            401: ErrorSerializer,
+            403: ErrorSerializer,
+            404: ErrorSerializer,
+            409: ErrorSerializer,
+        },
+    )
+    def post(self, request: Request, pk: int) -> Response:
+        return super().post(request, pk)
+
+    def ejecutar(self, cuenta: Cuenta, evento_id: int, ahora: datetime) -> Evento:
+        return cerrar_apartados(cuenta, evento_id, ahora)

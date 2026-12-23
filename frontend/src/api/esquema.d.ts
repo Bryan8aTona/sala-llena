@@ -58,6 +58,26 @@ export interface paths {
         patch: operations["eventos_partial_update"];
         trace?: never;
     };
+    "/api/admin/eventos/{id}/cerrar/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cerrar los apartados en línea
+         * @description Una acción sobre el estado del evento: sin cuerpo (se ignora), responde el `Evento`.
+         */
+        post: operations["eventos_cerrar_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/eventos/{id}/lugares/": {
         parameters: {
             query?: never;
@@ -70,6 +90,66 @@ export interface paths {
         /** Configurar los lugares de un evento */
         put: operations["eventos_lugares_update"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/eventos/{id}/pausar/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pausar un evento
+         * @description Una acción sobre el estado del evento: sin cuerpo (se ignora), responde el `Evento`.
+         */
+        post: operations["eventos_pausar_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/eventos/{id}/publicar/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publicar un evento
+         * @description Una acción sobre el estado del evento: sin cuerpo (se ignora), responde el `Evento`.
+         */
+        post: operations["eventos_publicar_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/eventos/{id}/reanudar/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reanudar un evento en pausa
+         * @description Una acción sobre el estado del evento: sin cuerpo (se ignora), responde el `Evento`.
+         */
+        post: operations["eventos_reanudar_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -182,6 +262,12 @@ export interface components {
             cupo?: string[];
             detail?: string;
         };
+        /** @description 400 de `publicar`: una lista de mensajes por cada requisito que falta. */
+        ErrorPublicar: {
+            inicio?: string[];
+            lugares?: string[];
+            datos_cobro?: string[];
+        };
         /**
          * @description * `borrador` - borrador
          *     * `publicado` - publicado
@@ -189,7 +275,12 @@ export interface components {
          * @enum {string}
          */
         EstadoEnum: "borrador" | "publicado" | "pausado";
-        /** @description El evento tal como lo ve la persona organizadora. */
+        /**
+         * @description El evento tal como lo ve la persona organizadora.
+         *
+         *     Exige `context["ahora"]`: `apartados_abiertos` se calcula con la hora del servidor, una sola por
+         *     petición (RNF-9), para que ninguna pantalla repita la regla (RN-4, RN-5).
+         */
         Evento: {
             readonly id: number;
             readonly nombre: string;
@@ -209,6 +300,7 @@ export interface components {
             readonly pregunta_nota: string;
             /** Format: date-time */
             readonly creado_en: string;
+            readonly apartados_abiertos: boolean;
         };
         /** @description Los cuatro campos; `instrucciones` es opcional (si falta, queda vacío). */
         GuardarDatosCobro: {
@@ -530,6 +622,59 @@ export interface operations {
             };
         };
     };
+    eventos_cerrar_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evento"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     eventos_lugares_retrieve: {
         parameters: {
             query?: never;
@@ -615,6 +760,173 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    eventos_pausar_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evento"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    eventos_publicar_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evento"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorPublicar"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    eventos_reanudar_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evento"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

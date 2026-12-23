@@ -1,4 +1,5 @@
-"""Reglas de la configuración de un evento: RN-5, RN-12, RN-15, RN-20 y RN-21. Sin base."""
+"""Reglas de la configuración y del estado de un evento: RN-3, RN-4, RN-5, RN-9, RN-12, RN-15,
+RN-20 y RN-21. Sin base."""
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -13,11 +14,19 @@ from sala_llena.dominio.eventos import (
     MAX_POR_APARTADO_TOPE,
     PRORROGA_DEFECTO,
     VIGENCIA_DEFECTO,
+    Accion,
     ConfiguracionEvento,
     Estado,
     EventoInvalido,
+    TransicionInvalida,
+    apartados_abiertos,
+    cierre_al_cerrar,
+    requisitos_para_publicar,
+    transicion,
     validar,
+    visible_al_publico,
 )
+from sala_llena.dominio.lugares import Modalidad
 
 INICIO = datetime(2027, 3, 15, 2, 0, tzinfo=UTC)
 MENSAJE_HORAS = "Escribe un número entero de horas, de 1 a 720."
@@ -144,3 +153,207 @@ def test_varios_errores_llegan_juntos() -> None:
         "prorroga_horas": MENSAJE_HORAS,
         "cierre_apartados": "Primero pon la fecha de inicio.",
     }
+
+
+# --- Estado distinto de borrador exige inicio (RN-4) -------------------------------------------
+
+
+@pytest.mark.parametrize("estado", [Estado.PUBLICADO, Estado.PAUSADO])
+def test_publicado_o_pausado_sin_inicio_es_invalido(estado: Estado) -> None:  # RN-4
+    with pytest.raises(EventoInvalido) as error:
+        validar(configuracion(inicio=None), estado)
+
+    assert error.value.errores == {"inicio": "Un evento publicado necesita fecha de inicio."}
+
+
+@pytest.mark.parametrize("estado", [Estado.PUBLICADO, Estado.PAUSADO])
+def test_publicado_o_pausado_con_inicio_es_valido(estado: Estado) -> None:  # RN-4
+    validar(configuracion(inicio=INICIO), estado)
+
+
+def test_borrador_sin_inicio_es_valido() -> None:  # RN-4
+    validar(configuracion(inicio=None), Estado.BORRADOR)
+
+
+def test_sin_inicio_y_con_cierre_salen_los_dos_errores_juntos() -> None:  # RN-4, RN-5
+    with pytest.raises(EventoInvalido) as error:
+        validar(configuracion(inicio=None, cierre_apartados=INICIO), Estado.PUBLICADO)
+
+    assert error.value.errores == {
+        "inicio": "Un evento publicado necesita fecha de inicio.",
+        "cierre_apartados": "Primero pon la fecha de inicio.",
+    }
+
+
+# --- Requisitos para publicar (RN-3, RN-4, RN-9) ------------------------------------------------
+
+M_INICIO = "Pon la fecha de inicio."
+M_SIN_MODALIDAD = "Configura los lugares del evento."
+M_SIN_LUGARES = "La cuadrícula no tiene lugares."
+M_SIN_COBRO = "Agrega tus datos de cobro."
+
+
+def test_con_todo_se_puede_publicar() -> None:  # RN-4
+    for modalidad in Modalidad:
+        assert requisitos_para_publicar(INICIO, modalidad, 3, True) == {}
+
+
+def test_sin_inicio_no_se_puede_publicar() -> None:  # RN-4
+    assert requisitos_para_publicar(None, Modalidad.GENERAL, 3, True) == {"inicio": M_INICIO}
+
+
+def test_sin_modalidad_no_se_puede_publicar() -> None:  # RN-4
+    assert requisitos_para_publicar(INICIO, None, 0, True) == {"lugares": M_SIN_MODALIDAD}
+
+
+def test_numerada_sin_lugares_no_se_puede_publicar() -> None:  # RN-9
+    assert requisitos_para_publicar(INICIO, Modalidad.NUMERADA, 0, True) == {
+        "lugares": M_SIN_LUGARES
+    }
+
+
+def test_general_sin_lugares_activos_tambien_se_rechaza() -> None:  # RN-4
+    assert requisitos_para_publicar(INICIO, Modalidad.GENERAL, 0, True) == {
+        "lugares": M_SIN_LUGARES
+    }
+
+
+def test_sin_datos_de_cobro_no_se_puede_publicar() -> None:  # RN-3
+    assert requisitos_para_publicar(INICIO, Modalidad.GENERAL, 3, False) == {
+        "datos_cobro": M_SIN_COBRO
+    }
+
+
+def test_las_faltas_salen_todas_juntas() -> None:  # RN-3, RN-4
+    assert requisitos_para_publicar(None, None, 0, False) == {
+        "inicio": M_INICIO,
+        "lugares": M_SIN_MODALIDAD,
+        "datos_cobro": M_SIN_COBRO,
+    }
+
+
+# --- Transiciones (RN-4) -------------------------------------------------------------------------
+
+PUBLICO = Estado.PUBLICADO
+PAUSA = Estado.PAUSADO
+BORRADOR = Estado.BORRADOR
+
+
+@pytest.mark.parametrize(
+    ("estado", "accion", "esperado"),
+    [
+        (BORRADOR, Accion.PUBLICAR, PUBLICO),
+        (PUBLICO, Accion.PUBLICAR, PUBLICO),
+        (PUBLICO, Accion.PAUSAR, PAUSA),
+        (PAUSA, Accion.PAUSAR, PAUSA),
+        (PAUSA, Accion.REANUDAR, PUBLICO),
+        (PUBLICO, Accion.REANUDAR, PUBLICO),
+    ],
+)
+def test_transiciones_permitidas_o_repetidas(
+    estado: Estado, accion: Accion, esperado: Estado
+) -> None:  # RN-4
+    assert transicion(estado, accion) == esperado
+
+
+@pytest.mark.parametrize(
+    ("estado", "accion", "mensaje"),
+    [
+        (BORRADOR, Accion.PAUSAR, "Publica el evento primero."),
+        (BORRADOR, Accion.REANUDAR, "Publica el evento primero."),
+        (
+            PAUSA,
+            Accion.PUBLICAR,
+            "El evento está en pausa. Reanúdalo para abrir los apartados.",
+        ),
+    ],
+)
+def test_transiciones_invalidas(estado: Estado, accion: Accion, mensaje: str) -> None:  # RN-4
+    with pytest.raises(TransicionInvalida) as error:
+        transicion(estado, accion)
+
+    assert error.value.mensaje == mensaje
+
+
+# --- Cerrar apartados (RN-5) ---------------------------------------------------------------------
+
+AHORA = datetime(2027, 3, 1, 12, 0, tzinfo=UTC)
+FUTURO = AHORA + timedelta(days=5)
+PASADO = AHORA - timedelta(days=5)
+
+
+def test_cerrar_un_borrador_lanza() -> None:  # RN-5
+    with pytest.raises(TransicionInvalida) as error:
+        cierre_al_cerrar(BORRADOR, FUTURO, None, AHORA)
+
+    assert error.value.mensaje == "Publica el evento primero."
+
+
+@pytest.mark.parametrize("estado", [PUBLICO, PAUSA])
+def test_sin_cierre_e_inicio_futuro_cierra_ahora(estado: Estado) -> None:  # RN-5
+    assert cierre_al_cerrar(estado, FUTURO, None, AHORA) == AHORA
+
+
+def test_con_cierre_futuro_cierra_ahora() -> None:  # RN-5
+    cierre = AHORA + timedelta(days=2)
+
+    assert cierre_al_cerrar(PUBLICO, FUTURO, cierre, AHORA) == AHORA
+
+
+def test_con_cierre_pasado_no_cambia_nada() -> None:  # RN-5
+    assert cierre_al_cerrar(PUBLICO, FUTURO, PASADO, AHORA) is None
+
+
+def test_con_inicio_pasado_y_sin_cierre_no_cambia_nada() -> None:  # RN-5
+    assert cierre_al_cerrar(PUBLICO, PASADO, None, AHORA) is None
+
+
+def test_con_el_limite_igual_a_ahora_no_cambia_nada() -> None:  # RN-5
+    assert cierre_al_cerrar(PUBLICO, AHORA, None, AHORA) is None
+    assert cierre_al_cerrar(PUBLICO, FUTURO, AHORA, AHORA) is None
+
+
+def test_cerrar_sin_inicio_no_cambia_nada() -> None:  # RN-5
+    assert cierre_al_cerrar(PUBLICO, None, None, AHORA) is None
+
+
+# --- Apartados abiertos (RN-4, RN-5) -------------------------------------------------------------
+
+
+def test_publicado_antes_del_inicio_esta_abierto() -> None:  # RN-4
+    assert apartados_abiertos(PUBLICO, FUTURO, None, AHORA) is True
+
+
+@pytest.mark.parametrize("estado", [BORRADOR, PAUSA])
+def test_borrador_y_pausa_no_estan_abiertos_aunque_las_fechas_sean_futuras(
+    estado: Estado,
+) -> None:  # RN-4
+    assert apartados_abiertos(estado, FUTURO, None, AHORA) is False
+
+
+def test_abierto_antes_del_cierre() -> None:  # RN-5
+    cierre = AHORA + timedelta(days=1)
+
+    assert apartados_abiertos(PUBLICO, FUTURO, cierre, AHORA) is True
+
+
+def test_cerrado_en_el_instante_del_cierre_y_despues() -> None:  # RN-5
+    assert apartados_abiertos(PUBLICO, FUTURO, AHORA, AHORA) is False
+    assert apartados_abiertos(PUBLICO, FUTURO, PASADO, AHORA) is False
+
+
+def test_sin_cierre_usa_el_inicio() -> None:  # RN-5
+    assert apartados_abiertos(PUBLICO, AHORA, None, AHORA) is False
+    assert apartados_abiertos(PUBLICO, PASADO, None, AHORA) is False
+
+
+def test_sin_inicio_no_hay_apartados_abiertos() -> None:  # RN-4
+    assert apartados_abiertos(PUBLICO, None, None, AHORA) is False
+
+
+# --- Visibilidad pública (RN-4) ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("estado", "visible"), [(BORRADOR, False), (PUBLICO, True), (PAUSA, True)])
+def test_solo_el_borrador_no_es_visible_al_publico(estado: Estado, visible: bool) -> None:  # RN-4
+    assert visible_al_publico(estado) is visible

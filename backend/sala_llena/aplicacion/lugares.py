@@ -12,7 +12,9 @@ from sala_llena.datos.cuentas import Cuenta
 from sala_llena.datos.eventos import Evento
 from sala_llena.datos.lugares import Lugar
 from sala_llena.datos.ocupacion import ocupacion_de
+from sala_llena.dominio.eventos import MENSAJE_PUBLICADO_SIN_LUGARES, Estado, exige_requisitos
 from sala_llena.dominio.lugares import (
+    LugaresInvalidos,
     LugarGuardado,
     LugarPedido,
     Modalidad,
@@ -72,12 +74,20 @@ def configurar_lugares(
     cuenta: Cuenta, evento_id: int, pedido: PedidoNumerada | PedidoGeneral, ahora: datetime
 ) -> EstadoLugares:
     """Deja los lugares como dice `pedido`, todo o nada. Con el evento bloqueado (ADR 0004), la
-    ocupación no cambia entre que se revisa y se escribe. Lanza `LugaresInvalidos`."""
+    ocupación no cambia entre que se revisa y se escribe. Lanza `LugaresInvalidos`.
+
+    RN-4, RN-9: con el evento publicado o en pausa, una cuadrícula sin lugares se rechaza."""
     with transaction.atomic():
         try:
             evento = Evento.objects.de_cuenta(cuenta).select_for_update().get(pk=evento_id)
         except Evento.DoesNotExist as error:
             raise EventoNoEncontrado from error
+        if (
+            exige_requisitos(Estado(evento.estado))
+            and isinstance(pedido, PedidoNumerada)
+            and not pedido.lugares
+        ):
+            raise LugaresInvalidos({"lugares": [MENSAJE_PUBLICADO_SIN_LUGARES]})
         activos = list(_activos(cuenta, evento))
         ocupacion = ocupacion_de(evento, ahora)
         guardados = [LugarGuardado(x.id, x.fila, x.columna, x.etiqueta, x.precio) for x in activos]

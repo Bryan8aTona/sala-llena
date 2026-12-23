@@ -211,6 +211,53 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: ''
+  /api/admin/eventos/{id}/cerrar/:
+    post:
+      operationId: eventos_cerrar_create
+      description: 'Una acción sobre el estado del evento: sin cuerpo (se ignora),
+        responde el `Evento`.'
+      summary: Cerrar los apartados en línea
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - eventos
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evento'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
   /api/admin/eventos/{id}/lugares/:
     get:
       operationId: eventos_lugares_retrieve
@@ -289,6 +336,153 @@ paths:
                 $ref: '#/components/schemas/Error'
           description: ''
         '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/admin/eventos/{id}/pausar/:
+    post:
+      operationId: eventos_pausar_create
+      description: 'Una acción sobre el estado del evento: sin cuerpo (se ignora),
+        responde el `Evento`.'
+      summary: Pausar un evento
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - eventos
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evento'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/admin/eventos/{id}/publicar/:
+    post:
+      operationId: eventos_publicar_create
+      description: 'Una acción sobre el estado del evento: sin cuerpo (se ignora),
+        responde el `Evento`.'
+      summary: Publicar un evento
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - eventos
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evento'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorPublicar'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/admin/eventos/{id}/reanudar/:
+    post:
+      operationId: eventos_reanudar_create
+      description: 'Una acción sobre el estado del evento: sin cuerpo (se ignora),
+        responde el `Evento`.'
+      summary: Reanudar un evento en pausa
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - eventos
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evento'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
           content:
             application/json:
               schema:
@@ -583,6 +777,23 @@ components:
             type: string
         detail:
           type: string
+    ErrorPublicar:
+      type: object
+      description: '400 de `publicar`: una lista de mensajes por cada requisito que
+        falta.'
+      properties:
+        inicio:
+          type: array
+          items:
+            type: string
+        lugares:
+          type: array
+          items:
+            type: string
+        datos_cobro:
+          type: array
+          items:
+            type: string
     EstadoEnum:
       enum:
       - borrador
@@ -595,7 +806,11 @@ components:
         * `pausado` - pausado
     Evento:
       type: object
-      description: El evento tal como lo ve la persona organizadora.
+      description: |-
+        El evento tal como lo ve la persona organizadora.
+
+        Exige `context["ahora"]`: `apartados_abiertos` se calcula con la hora del servidor, una sola por
+        petición (RNF-9), para que ninguna pantalla repita la regla (RN-4, RN-5).
       properties:
         id:
           type: integer
@@ -650,7 +865,11 @@ components:
           type: string
           format: date-time
           readOnly: true
+        apartados_abiertos:
+          type: boolean
+          readOnly: true
       required:
+      - apartados_abiertos
       - cierre_apartados
       - creado_en
       - descripcion

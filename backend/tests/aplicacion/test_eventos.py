@@ -1,6 +1,7 @@
-"""Casos de uso de eventos: crear, editar, ver y listar (RN-1, RN-4, RN-5, RN-15, RN-20, RN-21)."""
+"""Casos de uso de eventos: crear, editar, ver, listar y cambiar de estado (RN-1, RN-3, RN-4, RN-5,
+RN-9, RN-15, RN-20, RN-21)."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -9,16 +10,30 @@ import pytest
 from django.db import IntegrityError
 
 from sala_llena.aplicacion import eventos as casos
+from sala_llena.aplicacion.cobro import guardar_datos_cobro
 from sala_llena.aplicacion.eventos import (
     EventoNoEncontrado,
+    apartados_abiertos,
+    cerrar_apartados,
     crear_evento,
     editar_evento,
     listar_eventos,
     obtener_evento,
+    pausar_evento,
+    publicar_evento,
+    reanudar_evento,
 )
+from sala_llena.aplicacion.lugares import PedidoGeneral, PedidoNumerada, configurar_lugares
+from sala_llena.datos.cobro import DatosCobro
 from sala_llena.datos.cuentas import Cuenta
 from sala_llena.datos.eventos import Evento
-from sala_llena.dominio.eventos import EventoInvalido
+from sala_llena.datos.lugares import Lugar
+from sala_llena.dominio.eventos import (
+    EventoInvalido,
+    NoSePuedePublicar,
+    TransicionInvalida,
+)
+from sala_llena.dominio.lugares import LugarPedido
 
 pytestmark = pytest.mark.django_db
 
@@ -313,3 +328,320 @@ def test_listar_es_una_sola_consulta(cuenta_a: Cuenta, django_assert_num_queries
 
     with django_assert_num_queries(1):
         listar_eventos(cuenta_a, AHORA)
+
+
+# --- Publicar, pausar, reanudar y cerrar (RN-3, RN-4, RN-5, RN-9) --------------------------------
+
+
+def con_cobro(cuenta: Cuenta) -> None:
+    guardar_datos_cobro(
+        cuenta,
+        banco="BBVA",
+        titular="Ana",
+        cuenta_o_clabe="032180000118359719",
+        instrucciones="",
+    )
+
+
+def completo(cuenta: Cuenta, *, numerada: bool = False, **cambios: Any) -> Evento:
+    """Un evento en borrador con inicio, lugares y datos de cobro: listo para publicar."""
+    evento = nuevo(cuenta, **{"inicio": INICIO, **cambios})
+    if numerada:
+        lugares = [LugarPedido(None, 0, 0, "A1", None)]
+        pedido: PedidoNumerada | PedidoGeneral = PedidoNumerada(1, 1, lugares)
+    else:
+        pedido = PedidoGeneral(20)
+    configurar_lugares(cuenta, evento.pk, pedido, AHORA)
+    con_cobro(cuenta)
+    evento.refresh_from_db()
+    return evento
+
+
+def guardado(evento: Evento) -> dict[str, Any]:
+    return dict(Evento.objects.filter(pk=evento.pk).values().get())
+
+
+@pytest.mark.parametrize("numerada", [False, True])
+def test_publicar_un_evento_completo_lo_publica(cuenta_a: Cuenta, numerada: bool) -> None:  # RN-4
+    evento = completo(cuenta_a, numerada=numerada)
+
+    publicado = publicar_evento(cuenta_a, evento.pk)
+
+    assert publicado.estado == "publicado"
+    assert Evento.objects.get(pk=evento.pk).estado == "publicado"
+
+
+def test_publicar_sin_inicio_se_rechaza_y_sigue_en_borrador(cuenta_a: Cuenta) -> None:  # RN-4
+    evento = completo(cuenta_a, inicio=None)
+
+    with pytest.raises(NoSePuedePublicar) as error:
+        publicar_evento(cuenta_a, evento.pk)
+
+    assert error.value.errores == {"inicio": "Pon la fecha de inicio."}
+    assert Evento.objects.get(pk=evento.pk).estado == "borrador"
+
+
+def test_publicar_sin_modalidad_se_rechaza(cuenta_a: Cuenta) -> None:  # RN-4
+    evento = nuevo(cuenta_a, inicio=INICIO)
+    con_cobro(cuenta_a)
+
+    with pytest.raises(NoSePuedePublicar) as error:
+        publicar_evento(cuenta_a, evento.pk)
+
+    assert error.value.errores == {"lugares": "Configura los lugares del evento."}
+
+
+def test_publicar_numerada_sin_lugares_se_rechaza(cuenta_a: Cuenta) -> None:  # RN-9
+    evento = nuevo(cuenta_a, inicio=INICIO)
+    configurar_lugares(cuenta_a, evento.pk, PedidoNumerada(2, 2, []), AHORA)
+    con_cobro(cuenta_a)
+
+    with pytest.raises(NoSePuedePublicar) as error:
+        publicar_evento(cuenta_a, evento.pk)
+
+    assert error.value.errores == {"lugares": "La cuadrícula no tiene lugares."}
+
+
+def test_un_lugar_desactivado_no_cuenta(cuenta_a: Cuenta) -> None:  # RN-9
+    evento = completo(cuenta_a, numerada=True)
+    Lugar.objects.filter(evento=evento).update(activo=False)
+
+    with pytest.raises(NoSePuedePublicar) as error:
+        publicar_evento(cuenta_a, evento.pk)
+
+    assert error.value.errores == {"lugares": "La cuadrícula no tiene lugares."}
+
+
+def test_publicar_sin_datos_de_cobro_se_rechaza(cuenta_a: Cuenta) -> None:  # RN-3
+    evento = completo(cuenta_a)
+    DatosCobro.objects.all().delete()
+
+    with pytest.raises(NoSePuedePublicar) as error:
+        publicar_evento(cuenta_a, evento.pk)
+
+    assert error.value.errores == {"datos_cobro": "Agrega tus datos de cobro."}
+
+
+def test_los_datos_de_cobro_de_otra_cuenta_no_cuentan(
+    cuenta_a: Cuenta, cuenta_b: Cuenta
+) -> None:  # RN-3, RN-1
+    evento = completo(cuenta_a)
+    DatosCobro.objects.filter(cuenta=cuenta_a).delete()
+    con_cobro(cuenta_b)
+
+    with pytest.raises(NoSePuedePublicar) as error:
+        publicar_evento(cuenta_a, evento.pk)
+
+    assert set(error.value.errores) == {"datos_cobro"}
+
+
+def test_publicar_sin_nada_junta_todas_las_faltas(cuenta_a: Cuenta) -> None:  # RN-3, RN-4
+    evento = nuevo(cuenta_a)
+
+    with pytest.raises(NoSePuedePublicar) as error:
+        publicar_evento(cuenta_a, evento.pk)
+
+    assert set(error.value.errores) == {"inicio", "lugares", "datos_cobro"}
+
+
+def test_publicar_con_inicio_pasado_deja_los_apartados_cerrados(cuenta_a: Cuenta) -> None:  # RN-4
+    evento = completo(cuenta_a, inicio=AHORA - timedelta(days=1))
+
+    publicado = publicar_evento(cuenta_a, evento.pk)
+
+    assert publicado.estado == "publicado"
+    assert apartados_abiertos(publicado, AHORA) is False
+
+
+def test_publicar_con_inicio_futuro_abre_los_apartados(cuenta_a: Cuenta) -> None:  # RN-4
+    publicado = publicar_evento(cuenta_a, completo(cuenta_a).pk)
+
+    assert apartados_abiertos(publicado, AHORA) is True
+
+
+def test_repetir_publicar_no_cambia_nada_ni_revisa_requisitos(cuenta_a: Cuenta) -> None:  # RN-4
+    evento = completo(cuenta_a)
+    publicar_evento(cuenta_a, evento.pk)
+    antes = guardado(evento)
+    DatosCobro.objects.all().delete()  # si volviera a revisar, fallaría
+
+    otra_vez = publicar_evento(cuenta_a, evento.pk)
+
+    assert otra_vez.estado == "publicado"
+    assert guardado(evento) == antes
+
+
+def test_pausar_y_reanudar(cuenta_a: Cuenta) -> None:  # RN-4
+    evento = completo(cuenta_a)
+    publicar_evento(cuenta_a, evento.pk)
+
+    pausado = pausar_evento(cuenta_a, evento.pk)
+    assert pausado.estado == "pausado"
+    assert apartados_abiertos(pausado, AHORA) is False
+
+    reanudado = reanudar_evento(cuenta_a, evento.pk)
+    assert reanudado.estado == "publicado"
+    assert apartados_abiertos(reanudado, AHORA) is True
+
+
+def test_repetir_pausar_o_reanudar_no_cambia_nada(cuenta_a: Cuenta) -> None:  # RN-4
+    evento = completo(cuenta_a)
+    publicar_evento(cuenta_a, evento.pk)
+
+    reanudar_evento(cuenta_a, evento.pk)
+    assert Evento.objects.get(pk=evento.pk).estado == "publicado"
+
+    pausar_evento(cuenta_a, evento.pk)
+    antes = guardado(evento)
+    assert pausar_evento(cuenta_a, evento.pk).estado == "pausado"
+    assert guardado(evento) == antes
+
+
+def test_pausar_o_reanudar_un_borrador_lanza_y_no_escribe(cuenta_a: Cuenta) -> None:  # RN-4
+    evento = completo(cuenta_a)
+    antes = guardado(evento)
+
+    for accion in (pausar_evento, reanudar_evento):
+        with pytest.raises(TransicionInvalida) as error:
+            accion(cuenta_a, evento.pk)
+        assert error.value.mensaje == "Publica el evento primero."
+
+    assert guardado(evento) == antes
+
+
+def test_publicar_un_evento_en_pausa_lanza_y_no_escribe(cuenta_a: Cuenta) -> None:  # RN-4
+    evento = completo(cuenta_a)
+    publicar_evento(cuenta_a, evento.pk)
+    pausar_evento(cuenta_a, evento.pk)
+    antes = guardado(evento)
+
+    with pytest.raises(TransicionInvalida) as error:
+        publicar_evento(cuenta_a, evento.pk)
+
+    assert error.value.mensaje == "El evento está en pausa. Reanúdalo para abrir los apartados."
+    assert guardado(evento) == antes
+
+
+def test_cerrar_fija_el_cierre_en_este_momento(cuenta_a: Cuenta) -> None:  # RN-5
+    evento = completo(cuenta_a)
+    publicar_evento(cuenta_a, evento.pk)
+
+    cerrado = cerrar_apartados(cuenta_a, evento.pk, AHORA)
+
+    assert cerrado.cierre_apartados == AHORA
+    assert Evento.objects.get(pk=evento.pk).cierre_apartados == AHORA
+    assert apartados_abiertos(cerrado, AHORA) is False
+
+
+def test_cerrar_otra_vez_no_mueve_el_cierre(cuenta_a: Cuenta) -> None:  # RN-5
+    evento = completo(cuenta_a)
+    publicar_evento(cuenta_a, evento.pk)
+    cerrar_apartados(cuenta_a, evento.pk, AHORA)
+
+    cerrar_apartados(cuenta_a, evento.pk, AHORA + timedelta(hours=1))
+
+    assert Evento.objects.get(pk=evento.pk).cierre_apartados == AHORA
+
+
+def test_cerrar_un_evento_en_pausa_fija_el_cierre(cuenta_a: Cuenta) -> None:  # RN-5
+    evento = completo(cuenta_a)
+    publicar_evento(cuenta_a, evento.pk)
+    pausar_evento(cuenta_a, evento.pk)
+
+    cerrar_apartados(cuenta_a, evento.pk, AHORA)
+    reanudado = reanudar_evento(cuenta_a, evento.pk)
+
+    assert reanudado.cierre_apartados == AHORA
+    assert apartados_abiertos(reanudado, AHORA) is False
+
+
+def test_cerrar_un_borrador_lanza(cuenta_a: Cuenta) -> None:  # RN-5
+    evento = completo(cuenta_a)
+
+    with pytest.raises(TransicionInvalida):
+        cerrar_apartados(cuenta_a, evento.pk, AHORA)
+
+    assert Evento.objects.get(pk=evento.pk).cierre_apartados is None
+
+
+def test_cerrar_despues_del_inicio_no_cambia_nada(cuenta_a: Cuenta) -> None:  # RN-5
+    evento = completo(cuenta_a, inicio=AHORA - timedelta(days=1))
+    publicar_evento(cuenta_a, evento.pk)
+    antes = guardado(evento)
+
+    cerrar_apartados(cuenta_a, evento.pk, AHORA)
+
+    assert guardado(evento) == antes
+
+
+def test_cerrar_con_el_cierre_ya_pasado_no_lo_mueve(cuenta_a: Cuenta) -> None:  # RN-5
+    pasado = AHORA - timedelta(hours=2)
+    evento = completo(cuenta_a, cierre_apartados=pasado)
+    publicar_evento(cuenta_a, evento.pk)
+
+    cerrar_apartados(cuenta_a, evento.pk, AHORA)
+
+    assert Evento.objects.get(pk=evento.pk).cierre_apartados == pasado
+
+
+def test_mover_el_cierre_a_futuro_reabre_los_apartados(cuenta_a: Cuenta) -> None:  # RN-5
+    evento = completo(cuenta_a)
+    publicar_evento(cuenta_a, evento.pk)
+    cerrar_apartados(cuenta_a, evento.pk, AHORA)
+
+    reabierto = editar_evento(cuenta_a, evento.pk, {"cierre_apartados": AHORA + timedelta(days=2)})
+
+    assert apartados_abiertos(reabierto, AHORA) is True
+
+
+def test_quitar_el_cierre_reabre_los_apartados(cuenta_a: Cuenta) -> None:  # RN-5
+    evento = completo(cuenta_a)
+    publicar_evento(cuenta_a, evento.pk)
+    cerrar_apartados(cuenta_a, evento.pk, AHORA)
+
+    reabierto = editar_evento(cuenta_a, evento.pk, {"cierre_apartados": None})
+
+    assert apartados_abiertos(reabierto, AHORA) is True
+
+
+@pytest.mark.parametrize("pausado", [False, True])
+def test_quitar_el_inicio_de_un_evento_publicado_o_pausado_se_rechaza(
+    cuenta_a: Cuenta, pausado: bool
+) -> None:  # RN-4
+    evento = completo(cuenta_a)
+    publicar_evento(cuenta_a, evento.pk)
+    if pausado:
+        pausar_evento(cuenta_a, evento.pk)
+    antes = guardado(evento)
+
+    with pytest.raises(EventoInvalido) as error:
+        editar_evento(cuenta_a, evento.pk, {"inicio": None})
+
+    assert error.value.errores == {"inicio": "Un evento publicado necesita fecha de inicio."}
+    assert guardado(evento) == antes
+
+
+def test_quitar_el_inicio_de_un_borrador_sin_cierre_es_valido(cuenta_a: Cuenta) -> None:  # RN-4
+    evento = completo(cuenta_a)
+
+    assert editar_evento(cuenta_a, evento.pk, {"inicio": None}).inicio is None
+
+
+def test_las_acciones_con_un_evento_ajeno_no_lo_encuentran_ni_lo_cambian(
+    cuenta_a: Cuenta, cuenta_b: Cuenta
+) -> None:  # RN-1
+    evento = completo(cuenta_a)
+    publicar_evento(cuenta_a, evento.pk)
+    antes = guardado(evento)
+
+    acciones: list[Callable[[], Evento]] = [
+        lambda: publicar_evento(cuenta_b, evento.pk),
+        lambda: pausar_evento(cuenta_b, evento.pk),
+        lambda: reanudar_evento(cuenta_b, evento.pk),
+        lambda: cerrar_apartados(cuenta_b, evento.pk, AHORA),
+    ]
+    for accion in acciones:
+        with pytest.raises(EventoNoEncontrado):
+            accion()
+
+    assert guardado(evento) == antes
