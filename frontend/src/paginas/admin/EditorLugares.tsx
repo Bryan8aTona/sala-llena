@@ -217,143 +217,146 @@ function Editor({ id, inicial }: { id: number; inicial: Lugares }) {
         Volver al evento
       </Link>
 
-      <fieldset className={estilos.modalidad} disabled={!guardado.modalidad_editable}>
-        <legend>Modalidad</legend>
-        {(
-          [
-            ["numerada", "Lugares numerados"],
-            ["general", "Entrada general"],
-          ] as const
-        ).map(([valor, texto]) => (
-          <label key={valor} className={estilos.opcion}>
-            <input
-              type="radio"
-              name="modalidad"
-              checked={modalidad === valor}
-              onChange={() => cambiarModalidad(valor)}
-            />
-            {texto}
-          </label>
-        ))}
-      </fieldset>
-      {!guardado.modalidad_editable && (
-        <p className={estilos.ayuda}>
-          El evento ya tiene apartados o ventas: la modalidad no se puede cambiar.
-        </p>
-      )}
-      <Mensaje texto={errores.generales.modalidad} />
-      {cambiaModalidad && n > 0 && (
-        <p className={estilos.advertencia} role="status">
-          {guardado.modalidad === "general"
-            ? `Al guardar se quitará el cupo de ${cuantos(n)}.`
-            : n === 1
-              ? "Al guardar se quitará el lugar de la cuadrícula, con su etiqueta y precio."
-              : `Al guardar se quitarán los ${cuantos(n)} de la cuadrícula, con sus etiquetas y precios.`}
-        </p>
-      )}
-
-      {modalidad === "numerada" && (
-        <>
-          <form className={estilos.tamano} onSubmit={aplicarTamano} noValidate>
-            <Entrada
-              id="filas"
-              etiqueta="Filas"
-              valor={borrador.textoFilas}
-              error={erroresTamano.filas ?? errores.generales.filas}
-              onCambio={(textoFilas) => cambiar({ textoFilas })}
-              inputMode="numeric"
-            />
-            <Entrada
-              id="columnas"
-              etiqueta="Columnas"
-              valor={borrador.textoColumnas}
-              error={erroresTamano.columnas ?? errores.generales.columnas}
-              onCambio={(textoColumnas) => cambiar({ textoColumnas })}
-              inputMode="numeric"
-            />
-            <button className={estilos.boton} type="submit">
-              Aplicar tamaño
-            </button>
-          </form>
-          {filas > 0 && (
-            <>
-              <p className={estilos.ayuda}>
-                Toca una celda para cambiar su etiqueta o su precio, o para volverla pasillo.
-              </p>
-              <Cuadricula
-                filas={filas}
-                columnas={columnas}
-                celdas={vista}
-                elegidas={new Set(llaveElegida ? [llaveElegida] : [])}
-                edicion
-                onElegir={elegir}
+      {/* Al guardar se rehace con la respuesta: lo editado mientras tanto se perdería. */}
+      <fieldset className={estilos.editor} disabled={guardar.isPending}>
+        <fieldset className={estilos.modalidad} disabled={!guardado.modalidad_editable}>
+          <legend>Modalidad</legend>
+          {(
+            [
+              ["numerada", "Lugares numerados"],
+              ["general", "Entrada general"],
+            ] as const
+          ).map(([valor, texto]) => (
+            <label key={valor} className={estilos.opcion}>
+              <input
+                type="radio"
+                name="modalidad"
+                checked={modalidad === valor}
+                onChange={() => cambiarModalidad(valor)}
               />
-            </>
-          )}
-          {elegida && llaveElegida && (
-            <Panel
-              posicion={elegida}
-              celda={celdas.get(llaveElegida)}
-              errores={errores.celdas.get(llaveElegida) ?? {}}
-              onCambio={(celda) => cambiar({ celdas: new Map(celdas).set(llaveElegida, celda) })}
-              onPasillo={(pasillo) =>
-                cambiar({ celdas: conPasillo(celdas, elegida.fila, elegida.columna, pasillo) })
-              }
+              {texto}
+            </label>
+          ))}
+        </fieldset>
+        {!guardado.modalidad_editable && (
+          <p className={estilos.ayuda}>
+            El evento ya tiene apartados o ventas: la modalidad no se puede cambiar.
+          </p>
+        )}
+        <Mensaje texto={errores.generales.modalidad} />
+        {cambiaModalidad && n > 0 && (
+          <p className={estilos.advertencia} role="status">
+            {guardado.modalidad === "general"
+              ? `Al guardar se quitará el cupo de ${cuantos(n)}.`
+              : n === 1
+                ? "Al guardar se quitará el lugar de la cuadrícula, con su etiqueta y precio."
+                : `Al guardar se quitarán los ${cuantos(n)} de la cuadrícula, con sus etiquetas y precios.`}
+          </p>
+        )}
+
+        {modalidad === "numerada" && (
+          <>
+            <form className={estilos.tamano} onSubmit={aplicarTamano} noValidate>
+              <Entrada
+                id="filas"
+                etiqueta="Filas"
+                valor={borrador.textoFilas}
+                error={erroresTamano.filas ?? errores.generales.filas}
+                onCambio={(textoFilas) => cambiar({ textoFilas })}
+                inputMode="numeric"
+              />
+              <Entrada
+                id="columnas"
+                etiqueta="Columnas"
+                valor={borrador.textoColumnas}
+                error={erroresTamano.columnas ?? errores.generales.columnas}
+                onCambio={(textoColumnas) => cambiar({ textoColumnas })}
+                inputMode="numeric"
+              />
+              <button className={estilos.boton} type="submit">
+                Aplicar tamaño
+              </button>
+            </form>
+            {filas > 0 && (
+              <>
+                <p className={estilos.ayuda}>
+                  Toca una celda para cambiar su etiqueta o su precio, o para volverla pasillo.
+                </p>
+                <Cuadricula
+                  filas={filas}
+                  columnas={columnas}
+                  celdas={vista}
+                  elegidas={new Set(llaveElegida ? [llaveElegida] : [])}
+                  edicion
+                  onElegir={elegir}
+                />
+              </>
+            )}
+            {elegida && llaveElegida && (
+              <Panel
+                posicion={elegida}
+                celda={celdas.get(llaveElegida)}
+                errores={errores.celdas.get(llaveElegida) ?? {}}
+                onCambio={(celda) => cambiar({ celdas: new Map(celdas).set(llaveElegida, celda) })}
+                onPasillo={(pasillo) =>
+                  cambiar({ celdas: conPasillo(celdas, elegida.fila, elegida.columna, pasillo) })
+                }
+              />
+            )}
+            <Mensaje texto={errores.generales.lugares} />
+            <Mensaje texto={errores.generales.lugares_quitados} />
+          </>
+        )}
+
+        {modalidad === "general" && (
+          <div className={estilos.tarjeta}>
+            <Entrada
+              id="cupo"
+              etiqueta="Cupo (lugares)"
+              valor={borrador.cupo}
+              error={errores.generales.cupo}
+              onCambio={(cupo) => cambiar({ cupo })}
+              inputMode="numeric"
             />
-          )}
-          <Mensaje texto={errores.generales.lugares} />
-          <Mensaje texto={errores.generales.lugares_quitados} />
-        </>
-      )}
+            {guardado.modalidad === "general" && guardado.ocupados > 0 && (
+              <p className={estilos.ayuda}>Lugares ocupados: {guardado.ocupados}.</p>
+            )}
+          </div>
+        )}
 
-      {modalidad === "general" && (
-        <div className={estilos.tarjeta}>
-          <Entrada
-            id="cupo"
-            etiqueta="Cupo (lugares)"
-            valor={borrador.cupo}
-            error={errores.generales.cupo}
-            onCambio={(cupo) => cambiar({ cupo })}
-            inputMode="numeric"
-          />
-          {guardado.modalidad === "general" && guardado.ocupados > 0 && (
-            <p className={estilos.ayuda}>Lugares ocupados: {guardado.ocupados}.</p>
-          )}
-        </div>
-      )}
-
-      {modalidad !== null && (
-        <>
-          {!cambiaModalidad && n > 0 && (
-            <p className={estilos.advertencia} role="status">
-              {`Al guardar se ${n === 1 ? "quitará" : "quitarán"} ${cuantos(n)}.`}
-            </p>
-          )}
-          {sinAplicar && <p className={estilos.ayuda}>Toca «Aplicar tamaño» antes de guardar.</p>}
-          {guardar.error && (!hayErrorVisible || errores.celdas.size > 0) && (
-            <p className={estilos.error} role="alert">
-              {guardar.error.message}
-            </p>
-          )}
-          {exito && (
-            <p className={estilos.aviso} role="status">
-              Guardamos los lugares.
-            </p>
-          )}
-          <button
-            className={estilos.principal}
-            type="button"
-            onClick={enviar}
-            disabled={guardar.isPending || sinAplicar || sinCuadricula}
-          >
-            {guardar.isPending
-              ? "Guardando…"
-              : n > 0
-                ? `Guardar y quitar ${cuantos(n)}`
-                : "Guardar"}
-          </button>
-        </>
-      )}
+        {modalidad !== null && (
+          <>
+            {!cambiaModalidad && n > 0 && (
+              <p className={estilos.advertencia} role="status">
+                {`Al guardar se ${n === 1 ? "quitará" : "quitarán"} ${cuantos(n)}.`}
+              </p>
+            )}
+            {sinAplicar && <p className={estilos.ayuda}>Toca «Aplicar tamaño» antes de guardar.</p>}
+            {guardar.error && (!hayErrorVisible || errores.celdas.size > 0) && (
+              <p className={estilos.error} role="alert">
+                {guardar.error.message}
+              </p>
+            )}
+            {exito && (
+              <p className={estilos.aviso} role="status">
+                Guardamos los lugares.
+              </p>
+            )}
+            <button
+              className={estilos.principal}
+              type="button"
+              onClick={enviar}
+              disabled={guardar.isPending || sinAplicar || sinCuadricula}
+            >
+              {guardar.isPending
+                ? "Guardando…"
+                : n > 0
+                  ? `Guardar y quitar ${cuantos(n)}`
+                  : "Guardar"}
+            </button>
+          </>
+        )}
+      </fieldset>
     </section>
   );
 }

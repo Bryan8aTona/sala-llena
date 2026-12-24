@@ -281,3 +281,37 @@ test("si la carga falla muestra el mensaje", async () => {
     "Algo salió mal de nuestro lado. Inténtalo de nuevo en un momento.",
   );
 });
+
+test("mientras guarda no se puede editar, y la respuesta trae los id", async () => {
+  const { peticiones } = servir(numerada([lugar(1, 0)]));
+  const falso = globalThis.fetch;
+  let soltar = () => {};
+  const espera = new Promise<void>((resolver) => {
+    soltar = resolver;
+  });
+  vi.stubGlobal("fetch", async (peticion: Request) => {
+    if (peticion.method === "PUT") await espera;
+    return falso(peticion);
+  });
+  abrir();
+  await cargada();
+  tocar(/^A1,/);
+
+  tocar("Guardar");
+  await screen.findByRole("button", { name: "Guardando…" });
+  for (const control of [
+    campo("Entrada general"),
+    campo("Columnas"),
+    boton("Aplicar tamaño"),
+    boton(/^A1,/),
+    campo("Etiqueta"),
+    campo("Precio (opcional)"),
+  ]) {
+    expect(control.matches(":disabled")).toBe(true);
+  }
+
+  soltar();
+  expect(await screen.findByText("Guardamos los lugares.")).toBeDefined();
+  expect(campo("Etiqueta").matches(":disabled")).toBe(false);
+  expect(cuerpos(peticiones)).toHaveLength(1);
+});
