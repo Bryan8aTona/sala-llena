@@ -1,0 +1,146 @@
+.pagina {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio);
+  max-width: 60rem;
+  min-width: 0;
+}
+
+.pagina h1,
+.pagina h2,
+.pagina p {
+  margin: 0;
+}
+
+.pagina h2 {
+  font-size: 1.125rem;
+}
+
+.pagina > a {
+  align-self: flex-start;
+}
+
+.modalidad {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--espacio);
+  min-width: 0;
+  margin: 0;
+  padding: 0.5rem var(--espacio);
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio);
+  background: var(--color-superficie);
+}
+
+.opcion {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--zona-tactil);
+  cursor: pointer;
+}
+
+.opcion input {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.tamano {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem var(--espacio);
+}
+
+.tarjeta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: 32rem;
+  padding: var(--espacio);
+  border-radius: var(--radio);
+  background: var(--color-superficie);
+}
+
+.campo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.entrada {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--zona-tactil);
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio);
+  background: var(--color-superficie);
+  color: var(--color-texto);
+}
+
+.entrada[aria-invalid="true"] {
+  border-color: var(--color-error);
+  border-width: 2px;
+}
+
+.ayuda {
+  font-size: 0.875rem;
+  color: var(--color-texto-suave);
+}
+
+.pagina .errorCampo {
+  font-size: 0.875rem;
+  color: var(--color-error);
+}
+
+.error {
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radio);
+  background: var(--color-error-fondo);
+  color: var(--color-error);
+}
+
+.aviso,
+.advertencia {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio);
+  background: var(--color-superficie);
+}
+
+.advertencia {
+  border-left: 0.375rem solid var(--color-error);
+}
+
+.boton,
+.principal {
+  min-height: var(--zona-tactil);
+  min-width: var(--zona-tactil);
+  padding: 0 var(--espacio);
+  border: 1px solid var(--color-acento);
+  border-radius: var(--radio);
+  background: var(--color-superficie);
+  color: var(--color-acento);
+  cursor: pointer;
+}
+
+.principal {
+  max-width: 32rem;
+  background: var(--color-acento);
+  color: var(--color-acento-texto);
+}
+
+.principal:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.tamano .campo {
+  width: 7rem;
+}
+
+/* A la altura de los campos, debajo de su etiqueta. */
+.tamano .boton {
+  margin-top: 1.5rem;
+}
