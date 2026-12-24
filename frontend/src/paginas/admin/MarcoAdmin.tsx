@@ -1,6 +1,7 @@
 import { Link, Outlet } from "react-router";
 import { useDatosCobro } from "../../api/cobro";
 import { useCerrarSesion, useSesion } from "../../api/sesion";
+import { Eventos } from "./Eventos";
 import estilos from "./MarcoAdmin.module.css";
 
 /** Marco común de las pantallas de administración: encabezado con la cuenta y salida. */
@@ -54,6 +55,7 @@ export function InicioAdmin() {
           </Link>
         </p>
       )}
+      <Eventos />
     </>
   );
 }

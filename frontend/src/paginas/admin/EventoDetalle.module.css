@@ -1,0 +1,81 @@
+.pagina {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio);
+  max-width: 32rem;
+}
+
+.pagina h1,
+.pagina h2,
+.pagina p {
+  margin: 0;
+}
+
+.pagina h2 {
+  font-size: 1.125rem;
+}
+
+.acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.boton {
+  min-height: var(--zona-tactil);
+  min-width: var(--zona-tactil);
+  padding: 0 var(--espacio);
+  border: 1px solid var(--color-acento);
+  border-radius: var(--radio);
+  background: var(--color-superficie);
+  color: var(--color-acento);
+  cursor: pointer;
+}
+
+.boton:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.error {
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radio);
+  background: var(--color-error-fondo);
+  color: var(--color-error);
+}
+
+.error ul {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.error li {
+  min-height: var(--zona-tactil);
+  display: flex;
+  align-items: center;
+}
+
+.error a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--zona-tactil);
+  color: inherit;
+}
+
+.aviso {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio);
+  background: var(--color-superficie);
+}
+
+.enlace {
+  min-height: var(--zona-tactil);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}

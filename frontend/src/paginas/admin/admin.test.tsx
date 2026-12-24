@@ -163,6 +163,7 @@ test("un fallo al consultar la sesión ofrece reintentar, no manda a entrar", as
 test("cerrar sesión con 403 muestra el error en español y conserva la sesión", async () => {
   servidorFalso({
     "GET /api/admin/sesion/": { status: 200, cuerpo: ANA },
+    "GET /api/admin/eventos/": { status: 200, cuerpo: [] },
     "DELETE /api/admin/sesion/": {
       status: 403,
       cuerpo: {
@@ -180,7 +181,10 @@ test("cerrar sesión con 403 muestra el error en español y conserva la sesión"
 });
 
 test("cerrar sesión con un fallo de red muestra el mensaje de conexión", async () => {
-  servidorFalso({ "GET /api/admin/sesion/": { status: 200, cuerpo: ANA } });
+  servidorFalso({
+    "GET /api/admin/sesion/": { status: 200, cuerpo: ANA },
+    "GET /api/admin/eventos/": { status: 200, cuerpo: [] },
+  });
   abrir("/admin");
   const boton = await screen.findByRole("button", { name: "Cerrar sesión" });
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
