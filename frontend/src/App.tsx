@@ -2,6 +2,8 @@ import { Link, Route, Routes } from "react-router";
 import { RutaProtegida } from "./componentes/RutaProtegida";
 import { DatosCobro } from "./paginas/admin/DatosCobro";
 import { Entrar } from "./paginas/admin/Entrar";
+import { EventoDetalle } from "./paginas/admin/EventoDetalle";
+import { EventoNuevo } from "./paginas/admin/EventoNuevo";
 import { InicioAdmin, MarcoAdmin, NoEncontrada } from "./paginas/admin/MarcoAdmin";
 
 function Portada() {
@@ -23,6 +25,8 @@ export function App() {
       <Route path="/admin" element={<RutaProtegida />}>
         <Route element={<MarcoAdmin />}>
           <Route index element={<InicioAdmin />} />
+          <Route path="eventos/nuevo" element={<EventoNuevo />} />
+          <Route path="eventos/:id" element={<EventoDetalle />} />
           <Route path="datos-cobro" element={<DatosCobro />} />
           <Route path="*" element={<NoEncontrada />} />
         </Route>

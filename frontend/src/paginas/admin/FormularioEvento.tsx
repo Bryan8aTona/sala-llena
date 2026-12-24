@@ -1,0 +1,231 @@
+import { type FormEvent, useRef, useState } from "react";
+import type { ErrorApi } from "../../api/errores";
+import type { CrearEvento, Evento } from "../../api/eventos";
+import { aFechaLocal } from "../../lib/formato";
+import estilos from "./FormularioEvento.module.css";
+
+type Valores = {
+  nombre: string;
+  descripcion: string;
+  precio_base: string;
+  inicio: string;
+  cierre_apartados: string;
+  max_por_apartado: string;
+  vigencia_horas: string;
+  prorroga_horas: string;
+  pregunta_nota: string;
+};
+type Campo = keyof Valores;
+
+// Los valores por defecto son los del servidor (spec 0002); aquí solo se muestran.
+const NUEVO: Valores = {
+  nombre: "",
+  descripcion: "",
+  precio_base: "",
+  inicio: "",
+  cierre_apartados: "",
+  max_por_apartado: "6",
+  vigencia_horas: "24",
+  prorroga_horas: "48",
+  pregunta_nota: "",
+};
+
+const ORDEN: Campo[] = [
+  "nombre",
+  "descripcion",
+  "precio_base",
+  "inicio",
+  "cierre_apartados",
+  "max_por_apartado",
+  "vigencia_horas",
+  "prorroga_horas",
+  "pregunta_nota",
+];
+
+function desde(evento?: Evento): Valores {
+  if (!evento) {
+    return NUEVO;
+  }
+  return {
+    nombre: evento.nombre,
+    descripcion: evento.descripcion,
+    precio_base: evento.precio_base,
+    inicio: evento.inicio ? aFechaLocal(evento.inicio) : "",
+    cierre_apartados: evento.cierre_apartados ? aFechaLocal(evento.cierre_apartados) : "",
+    max_por_apartado: String(evento.max_por_apartado),
+    vigencia_horas: String(evento.vigencia_horas),
+    prorroga_horas: String(evento.prorroga_horas),
+    pregunta_nota: evento.pregunta_nota,
+  };
+}
+
+// Un texto que no es entero se manda tal cual: el servidor dice qué corregir.
+function entero(texto: string): number {
+  const limpio = texto.trim();
+  return (/^\d+$/.test(limpio) ? Number(limpio) : texto) as number;
+}
+
+function aCuerpo(v: Valores): CrearEvento {
+  return {
+    nombre: v.nombre,
+    descripcion: v.descripcion,
+    precio_base: v.precio_base,
+    // El valor del campo no lleva zona: el servidor lo lee como hora de Ciudad de México.
+    inicio: v.inicio || null,
+    cierre_apartados: v.cierre_apartados || null,
+    max_por_apartado: entero(v.max_por_apartado),
+    vigencia_horas: entero(v.vigencia_horas),
+    prorroga_horas: entero(v.prorroga_horas),
+    pregunta_nota: v.pregunta_nota,
+  };
+}
+
+type Props = {
+  /** Sin evento, crea; con evento, edita. */
+  evento?: Evento;
+  guardando: boolean;
+  error: ErrorApi | null;
+  guardado: boolean;
+  /** Guarda; si el servidor rechaza, llama a `alFallar` con el error. */
+  onGuardar: (cuerpo: CrearEvento, alFallar: (error: ErrorApi) => void) => void;
+  /** Se llama al editar un campo, para quitar el aviso de guardado. */
+  onCambio?: () => void;
+};
+
+/** Los datos del evento (RN-4, RN-5). El servidor valida; aquí solo se muestran sus errores. */
+export function FormularioEvento({
+  evento,
+  guardando,
+  error,
+  guardado,
+  onGuardar,
+  onCambio,
+}: Props) {
+  const [valores, setValores] = useState<Valores>(() => desde(evento));
+  const referencias = useRef<Partial<Record<Campo, HTMLInputElement | HTMLTextAreaElement | null>>>(
+    {},
+  );
+  const errores = error?.campos ?? {};
+  const hayErrorDeCampo = ORDEN.some((campo) => errores[campo]);
+
+  function cambiar(campo: Campo, valor: string) {
+    setValores((actuales) => ({ ...actuales, [campo]: valor }));
+    onCambio?.();
+  }
+
+  function enviar(evento: FormEvent) {
+    evento.preventDefault();
+    onGuardar(aCuerpo(valores), enfocarPrimero);
+  }
+
+  // Al fallar, el foco va al primer campo con error (mismo patrón que datos de cobro).
+  function enfocarPrimero(fallo: ErrorApi) {
+    const primero = ORDEN.find((campo) => fallo.campos[campo]);
+    if (primero) {
+      referencias.current[primero]?.focus();
+    }
+  }
+
+  function propiedades(campo: Campo, ayuda = false) {
+    const mensaje = errores[campo];
+    const descritoPor = [ayuda ? `${campo}-ayuda` : null, mensaje ? `${campo}-error` : null]
+      .filter(Boolean)
+      .join(" ");
+    return {
+      id: campo,
+      name: campo,
+      className: estilos.entrada,
+      value: valores[campo],
+      onChange: (e: { target: { value: string } }) => cambiar(campo, e.target.value),
+      ref: (nodo: HTMLInputElement | HTMLTextAreaElement | null) => {
+        referencias.current[campo] = nodo;
+      },
+      "aria-invalid": mensaje ? true : undefined,
+      "aria-describedby": descritoPor || undefined,
+    };
+  }
+
+  function mensaje(campo: Campo) {
+    return errores[campo] ? (
+      <p className={estilos.errorCampo} id={`${campo}-error`}>
+        {errores[campo]}
+      </p>
+    ) : null;
+  }
+
+  function ayuda(campo: Campo, texto: string) {
+    return (
+      <p className={estilos.ayuda} id={`${campo}-ayuda`}>
+        {texto}
+      </p>
+    );
+  }
+
+  return (
+    <form className={estilos.formulario} onSubmit={enviar} noValidate>
+      <div className={estilos.campo}>
+        <label htmlFor="nombre">Nombre del evento</label>
+        <input {...propiedades("nombre")} autoComplete="off" />
+        {mensaje("nombre")}
+      </div>
+      <div className={estilos.campo}>
+        <label htmlFor="descripcion">Descripción (opcional)</label>
+        <textarea {...propiedades("descripcion")} rows={4} />
+        {mensaje("descripcion")}
+      </div>
+      <div className={estilos.campo}>
+        <label htmlFor="precio_base">Precio base (MXN)</label>
+        <input {...propiedades("precio_base", true)} inputMode="decimal" autoComplete="off" />
+        {ayuda("precio_base", "Por ejemplo: 150.00. Cada lugar puede tener su propio precio.")}
+        {mensaje("precio_base")}
+      </div>
+      <div className={estilos.campo}>
+        <label htmlFor="inicio">Inicio</label>
+        <input {...propiedades("inicio", true)} type="datetime-local" />
+        {ayuda("inicio", "Hora de la Ciudad de México. La necesitas para publicar.")}
+        {mensaje("inicio")}
+      </div>
+      <div className={estilos.campo}>
+        <label htmlFor="cierre_apartados">Cierre de apartados (opcional)</label>
+        <input {...propiedades("cierre_apartados", true)} type="datetime-local" />
+        {ayuda("cierre_apartados", "Si lo dejas vacío, los apartados cierran al inicio.")}
+        {mensaje("cierre_apartados")}
+      </div>
+      <div className={estilos.campo}>
+        <label htmlFor="max_por_apartado">Máximo de lugares por apartado</label>
+        <input {...propiedades("max_por_apartado")} inputMode="numeric" autoComplete="off" />
+        {mensaje("max_por_apartado")}
+      </div>
+      <div className={estilos.campo}>
+        <label htmlFor="vigencia_horas">Horas para transferir</label>
+        <input {...propiedades("vigencia_horas", true)} inputMode="numeric" autoComplete="off" />
+        {ayuda("vigencia_horas", "Tiempo que tiene quien aparta para pagar antes de que venza.")}
+        {mensaje("vigencia_horas")}
+      </div>
+      <div className={estilos.campo}>
+        <label htmlFor="prorroga_horas">Horas de prórroga</label>
+        <input {...propiedades("prorroga_horas", true)} inputMode="numeric" autoComplete="off" />
+        {ayuda("prorroga_horas", "Tiempo extra cuando avisan que ya transfirieron.")}
+        {mensaje("prorroga_horas")}
+      </div>
+      <div className={estilos.campo}>
+        <label htmlFor="pregunta_nota">Pregunta para quien aparta (opcional)</label>
+        <input {...propiedades("pregunta_nota")} autoComplete="off" />
+        {mensaje("pregunta_nota")}
+      </div>
+      {error && !hayErrorDeCampo && (
+        <p className={estilos.error} role="alert">
+          {error.message}
+        </p>
+      )}
+      {guardado && (
+        <p className={estilos.aviso} role="status">
+          Guardamos los cambios.
+        </p>
+      )}
+      <button className={estilos.boton} type="submit" disabled={guardando}>
+        {guardando ? "Guardando…" : "Guardar"}
+      </button>
+    </form>
+  );
+}

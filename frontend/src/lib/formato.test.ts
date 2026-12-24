@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { formatearFecha, formatearMonto } from "./formato";
+import { aFechaLocal, formatearFecha, formatearMonto } from "./formato";
 
 describe("formatearMonto (RNF-8)", () => {
   test.each([
@@ -60,5 +60,21 @@ describe("formatearFecha (RNF-9)", () => {
 
   test("rechaza fechas inválidas", () => {
     expect(() => formatearFecha("no es fecha")).toThrow();
+  });
+});
+
+describe("aFechaLocal (RNF-9)", () => {
+  test.each([
+    ["2026-07-15T02:30:00Z", "2026-07-14T20:30"],
+    ["2026-07-14T20:30:00-06:00", "2026-07-14T20:30"],
+    ["2026-12-31T06:00:00Z", "2026-12-31T00:00"],
+    ["2026-01-01T05:59:00Z", "2025-12-31T23:59"],
+  ])("%s queda %s en la hora de Ciudad de México", (entrada, esperado) => {
+    expect(aFechaLocal(entrada)).toBe(esperado);
+  });
+
+  test("rechaza fechas sin zona o inválidas", () => {
+    expect(() => aFechaLocal("2026-07-14T20:30")).toThrow();
+    expect(() => aFechaLocal("no es fecha")).toThrow();
   });
 });

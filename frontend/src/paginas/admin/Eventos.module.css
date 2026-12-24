@@ -1,0 +1,65 @@
+.seccion {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio);
+  max-width: 40rem;
+}
+
+.crear {
+  align-self: flex-start;
+  padding: 0 var(--espacio);
+  border-radius: var(--radio);
+  background: var(--color-acento);
+  color: var(--color-acento-texto);
+  text-decoration: none;
+}
+
+.lista {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tarjeta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: var(--espacio);
+  background: var(--color-superficie);
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio);
+}
+
+.nombre {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--zona-tactil);
+  font-weight: 700;
+  color: var(--color-acento);
+}
+
+.datos {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem var(--espacio);
+  margin: 0;
+}
+
+.datos dt {
+  color: var(--color-texto-suave);
+}
+
+.datos dd {
+  margin: 0;
+}
+
+.error {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radio);
+  background: var(--color-error-fondo);
+  color: var(--color-error);
+}

@@ -52,3 +52,20 @@ export function formatearFecha(fecha: string | Date): string {
   );
   return `${campos.day}/${campos.month}/${campos.year}, ${campos.hour}:${campos.minute}`;
 }
+
+/**
+ * Pasa una fecha ISO con zona al valor de un `<input type="datetime-local">`
+ * (`2026-07-14T20:30`) en la hora de Ciudad de México, sin usar la zona del dispositivo.
+ * El servidor lee ese mismo valor, sin zona, como hora de Ciudad de México.
+ */
+export function aFechaLocal(fecha: string): string {
+  if (!CON_ZONA.test(fecha)) throw new Error(`Fecha sin zona horaria: "${fecha}"`);
+  const instante = new Date(fecha);
+  if (Number.isNaN(instante.getTime())) throw new Error(`Fecha inválida: "${fecha}"`);
+  const campos = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", opcionesFecha)
+      .formatToParts(instante)
+      .map((x) => [x.type, x.value]),
+  );
+  return `${campos.year}-${campos.month}-${campos.day}T${campos.hour}:${campos.minute}`;
+}
