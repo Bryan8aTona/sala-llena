@@ -28,9 +28,10 @@ export function useEventos() {
 }
 
 /** Un evento, o `null` si no existe o no es de la cuenta (un 404 no es un error). */
-export function useEvento(id: number) {
+export function useEvento(id: number, activo = true) {
   return useQuery({
     queryKey: claveEvento(id),
+    enabled: activo,
     queryFn: () =>
       conRed(async (): Promise<Evento | null> => {
         const { data, error, response } = await cliente.GET("/api/admin/eventos/{id}/", {

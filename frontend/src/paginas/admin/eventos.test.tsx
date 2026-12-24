@@ -362,3 +362,29 @@ test("cerrar apartados avisa; si el cierre no cambió, dice que ya estaban cerra
     expect(screen.getByRole("status").textContent).toBe("Los apartados ya estaban cerrados."),
   );
 });
+
+test("un id que no es número no hace petición y dice que no se encontró", async () => {
+  const { peticiones } = servidorFalso({ ...SESION });
+  abrir("/admin/eventos/abc");
+
+  expect(await screen.findByRole("heading", { name: "No encontramos esta página" })).toBeDefined();
+  expect(peticiones.some((p) => p.ruta.includes("/eventos/"))).toBe(false);
+});
+
+test("al editar el formulario se quitan la lista de faltantes y el aviso anteriores", async () => {
+  servidorFalso({
+    ...SESION,
+    "GET /api/admin/eventos/7/": { status: 200, cuerpo: evento({ inicio: null }) },
+    "POST /api/admin/eventos/7/publicar/": {
+      status: 400,
+      cuerpo: { inicio: ["Pon la fecha de inicio."] },
+    },
+  });
+  abrir("/admin/eventos/7");
+  fireEvent.click(await screen.findByRole("button", { name: "Publicar" }));
+  await screen.findByText("Para publicar te falta:");
+
+  poner("Inicio", "2026-07-14T20:30");
+
+  expect(screen.queryByText("Para publicar te falta:")).toBeNull();
+});

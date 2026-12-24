@@ -14,8 +14,11 @@ import { NoEncontrada } from "./MarcoAdmin";
 
 export function EventoDetalle() {
   const id = Number(useParams().id);
-  const evento = useEvento(id);
+  const evento = useEvento(id, Number.isInteger(id));
 
+  if (!Number.isInteger(id)) {
+    return <NoEncontrada />;
+  }
   if (evento.isPending) {
     return <p role="status">Cargando…</p>;
   }
@@ -119,9 +122,15 @@ function Contenido({ evento }: { evento: Evento }) {
         guardando={editar.isPending}
         error={editar.error}
         guardado={guardado}
-        onCambio={() => setGuardado(false)}
+        onCambio={() => {
+          setGuardado(false);
+          setAviso(null);
+          accion.reset();
+        }}
         onGuardar={(cuerpo, alFallar) => {
           setGuardado(false);
+          setAviso(null);
+          accion.reset();
           editar.mutate(cuerpo, { onSuccess: () => setGuardado(true), onError: alFallar });
         }}
       />
