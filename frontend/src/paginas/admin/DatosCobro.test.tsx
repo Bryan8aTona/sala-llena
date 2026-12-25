@@ -328,15 +328,8 @@ test("un fallo de red al guardar se muestra en español", async () => {
   );
 });
 
-test("mientras envía, el botón dice «Guardando…» y está deshabilitado", async () => {
-  servidorFalso({
-    ...SESION,
-    [`GET ${RUTA}`]: SIN_DATOS,
-    [`PUT ${RUTA}`]: { status: 200, cuerpo: GUARDADOS },
-  });
-  abrir();
-  await screen.findByLabelText("Banco");
-  // Se retiene la respuesta del PUT para observar el estado intermedio.
+/** Retiene la respuesta del PUT para observar el formulario a medio guardar. */
+function retenerPut() {
   const base = globalThis.fetch;
   let soltar: () => void = () => {};
   const puerta = new Promise<void>((resolver) => {
@@ -348,12 +341,74 @@ test("mientras envía, el botón dice «Guardando…» y está deshabilitado", a
     }
     return base(entrada);
   });
+  return () => soltar();
+}
+
+/** Cuáles de los cuatro campos se pueden editar. */
+const editables = () =>
+  [banco(), titular(), numero(), instrucciones()].map((c) => !c.matches(":disabled"));
+const NINGUNO = [false, false, false, false];
+const TODOS = [true, true, true, true];
+
+test("mientras envía, los campos y el botón se bloquean, y tras guardar se liberan", async () => {
+  servidorFalso({
+    ...SESION,
+    [`GET ${RUTA}`]: SIN_DATOS,
+    [`PUT ${RUTA}`]: { status: 200, cuerpo: GUARDADOS },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+  const soltar = retenerPut();
 
   fireEvent.click(guardar());
 
   const enviando = await screen.findByRole("button", { name: "Guardando…" });
   expect((enviando as HTMLButtonElement).disabled).toBe(true);
+  expect(editables()).toEqual(NINGUNO);
   soltar();
-  expect(await screen.findByRole("button", { name: "Guardar" })).toBeDefined();
+  expect(await screen.findByRole("status")).toBeDefined();
+  expect(editables()).toEqual(TODOS);
+  expect(banco().value).toBe("BBVA");
   expect((guardar() as HTMLButtonElement).disabled).toBe(false);
+});
+
+test("tras un 400 los campos se liberan, con lo escrito y el foco en el primer error", async () => {
+  servidorFalso({
+    ...SESION,
+    [`GET ${RUTA}`]: SIN_DATOS,
+    [`PUT ${RUTA}`]: { status: 400, cuerpo: { titular: ["Escribe el nombre del titular."] } },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+  llenar({ banco: "BBVA", numero: CLABE });
+  const soltar = retenerPut();
+
+  fireEvent.click(guardar());
+
+  await screen.findByRole("button", { name: "Guardando…" });
+  expect(editables()).toEqual(NINGUNO);
+  soltar();
+  await screen.findByText("Escribe el nombre del titular.");
+  expect(editables()).toEqual(TODOS);
+  expect([banco().value, numero().value]).toEqual(["BBVA", CLABE]);
+  expect(document.activeElement).toBe(titular());
+});
+
+test("tras un 500 los campos se liberan", async () => {
+  servidorFalso({
+    ...SESION,
+    [`GET ${RUTA}`]: SIN_DATOS,
+    [`PUT ${RUTA}`]: { status: 500, cuerpo: "boom" },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+  const soltar = retenerPut();
+
+  fireEvent.click(guardar());
+
+  await screen.findByRole("button", { name: "Guardando…" });
+  expect(editables()).toEqual(NINGUNO);
+  soltar();
+  await screen.findByRole("alert");
+  expect(editables()).toEqual(TODOS);
 });

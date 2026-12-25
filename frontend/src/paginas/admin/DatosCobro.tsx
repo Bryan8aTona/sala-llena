@@ -1,4 +1,4 @@
-import { type FormEvent, type RefObject, useRef, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { type DatosCobro as Datos, useDatosCobro, useGuardarDatosCobro } from "../../api/cobro";
 import estilos from "./DatosCobro.module.css";
 
@@ -32,20 +32,18 @@ function Formulario({ inicial }: { inicial: Datos }) {
     instrucciones: inicial.instrucciones,
   });
   const [guardado, setGuardado] = useState(false);
-  const banco = useRef<HTMLInputElement>(null);
-  const titular = useRef<HTMLInputElement>(null);
-  const cuenta = useRef<HTMLInputElement>(null);
-  const instrucciones = useRef<HTMLTextAreaElement>(null);
-  const referencias: Record<Campo, RefObject<HTMLInputElement | HTMLTextAreaElement | null>> = {
-    banco,
-    titular,
-    cuenta_o_clabe: cuenta,
-    instrucciones,
-  };
 
   const errores = guardar.error?.campos ?? {};
   // Un error sin campo conocido (red, 500, 403…) va arriba del botón.
   const hayErrorDeCampo = CAMPOS.some((campo) => errores[campo]);
+
+  // En un efecto y no en `onError`: ahí los campos siguen bloqueados y no reciben el foco.
+  useEffect(() => {
+    const primero = CAMPOS.find((campo) => guardar.error?.campos[campo]);
+    if (primero) {
+      document.getElementById(primero)?.focus();
+    }
+  }, [guardar.error]);
 
   function cambiar(campo: Campo, valor: string) {
     setValores((actuales) => ({ ...actuales, [campo]: valor }));
@@ -64,12 +62,6 @@ function Formulario({ inicial }: { inicial: Datos }) {
           instrucciones: datos.instrucciones,
         });
         setGuardado(true);
-      },
-      onError: (error) => {
-        const primero = CAMPOS.find((campo) => error.campos[campo]);
-        if (primero) {
-          referencias[primero].current?.focus();
-        }
       },
     });
   }
@@ -100,66 +92,65 @@ function Formulario({ inicial }: { inicial: Datos }) {
 
   return (
     <form className={estilos.formulario} onSubmit={enviar} noValidate>
-      <div className={estilos.campo}>
-        <label htmlFor="banco">Banco</label>
-        <input
-          {...propiedades("banco")}
-          ref={banco}
-          onChange={(e) => cambiar("banco", e.target.value)}
-          autoComplete="off"
-        />
-        {mensaje("banco")}
-      </div>
-      <div className={estilos.campo}>
-        <label htmlFor="titular">Titular de la cuenta</label>
-        <input
-          {...propiedades("titular")}
-          ref={titular}
-          onChange={(e) => cambiar("titular", e.target.value)}
-          autoComplete="name"
-        />
-        {mensaje("titular")}
-      </div>
-      <div className={estilos.campo}>
-        <label htmlFor="cuenta_o_clabe">Cuenta, tarjeta o CLABE</label>
-        <input
-          {...propiedades("cuenta_o_clabe", true)}
-          ref={cuenta}
-          onChange={(e) => cambiar("cuenta_o_clabe", e.target.value)}
-          inputMode="numeric"
-          autoComplete="off"
-        />
-        <p className={estilos.ayuda} id="cuenta_o_clabe-ayuda">
-          Cuenta de 10 u 11 dígitos, tarjeta de 16 o CLABE de 18. Puedes usar espacios o guiones.
-        </p>
-        {mensaje("cuenta_o_clabe")}
-      </div>
-      <div className={estilos.campo}>
-        <label htmlFor="instrucciones">Instrucciones (opcional)</label>
-        <textarea
-          {...propiedades("instrucciones", true)}
-          ref={instrucciones}
-          onChange={(e) => cambiar("instrucciones", e.target.value)}
-          rows={4}
-        />
-        <p className={estilos.ayuda} id="instrucciones-ayuda">
-          Por ejemplo: escribe tu referencia en el concepto. Hasta 500 caracteres.
-        </p>
-        {mensaje("instrucciones")}
-      </div>
-      {guardar.error && !hayErrorDeCampo && (
-        <p className={estilos.error} role="alert">
-          {guardar.error.message}
-        </p>
-      )}
-      {guardado && (
-        <p className={estilos.aviso} role="status">
-          Guardamos tus datos de cobro.
-        </p>
-      )}
-      <button className={estilos.boton} type="submit" disabled={guardar.isPending}>
-        {guardar.isPending ? "Guardando…" : "Guardar"}
-      </button>
+      {/* La respuesta reemplaza los valores: lo escrito mientras tanto se perdería. */}
+      <fieldset className={estilos.campos} disabled={guardar.isPending}>
+        <div className={estilos.campo}>
+          <label htmlFor="banco">Banco</label>
+          <input
+            {...propiedades("banco")}
+            onChange={(e) => cambiar("banco", e.target.value)}
+            autoComplete="off"
+          />
+          {mensaje("banco")}
+        </div>
+        <div className={estilos.campo}>
+          <label htmlFor="titular">Titular de la cuenta</label>
+          <input
+            {...propiedades("titular")}
+            onChange={(e) => cambiar("titular", e.target.value)}
+            autoComplete="name"
+          />
+          {mensaje("titular")}
+        </div>
+        <div className={estilos.campo}>
+          <label htmlFor="cuenta_o_clabe">Cuenta, tarjeta o CLABE</label>
+          <input
+            {...propiedades("cuenta_o_clabe", true)}
+            onChange={(e) => cambiar("cuenta_o_clabe", e.target.value)}
+            inputMode="numeric"
+            autoComplete="off"
+          />
+          <p className={estilos.ayuda} id="cuenta_o_clabe-ayuda">
+            Cuenta de 10 u 11 dígitos, tarjeta de 16 o CLABE de 18. Puedes usar espacios o guiones.
+          </p>
+          {mensaje("cuenta_o_clabe")}
+        </div>
+        <div className={estilos.campo}>
+          <label htmlFor="instrucciones">Instrucciones (opcional)</label>
+          <textarea
+            {...propiedades("instrucciones", true)}
+            onChange={(e) => cambiar("instrucciones", e.target.value)}
+            rows={4}
+          />
+          <p className={estilos.ayuda} id="instrucciones-ayuda">
+            Por ejemplo: escribe tu referencia en el concepto. Hasta 500 caracteres.
+          </p>
+          {mensaje("instrucciones")}
+        </div>
+        {guardar.error && !hayErrorDeCampo && (
+          <p className={estilos.error} role="alert">
+            {guardar.error.message}
+          </p>
+        )}
+        {guardado && (
+          <p className={estilos.aviso} role="status">
+            Guardamos tus datos de cobro.
+          </p>
+        )}
+        <button className={estilos.boton} type="submit" disabled={guardar.isPending}>
+          {guardar.isPending ? "Guardando…" : "Guardar"}
+        </button>
+      </fieldset>
     </form>
   );
 }
