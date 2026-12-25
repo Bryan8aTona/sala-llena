@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../../App";
 import { alExpirarSesion } from "../../api/cliente";
-import { ponerCookieCsrf, servidorFalso } from "../../pruebas/servidor";
+import { ponerCookieCsrf, retener, servidorFalso } from "../../pruebas/servidor";
 
 // Spec 0004: pantalla de datos de cobro (RN-3, RNF-10).
 const ANA = { usuario: "ana", nombre: "Ana" };
@@ -35,6 +35,7 @@ function abrir() {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return consultas;
 }
 
 const campo = (nombre: string) => screen.getByLabelText(nombre) as HTMLInputElement;
@@ -328,22 +329,6 @@ test("un fallo de red al guardar se muestra en español", async () => {
   );
 });
 
-/** Retiene la respuesta del PUT para observar el formulario a medio guardar. */
-function retenerPut() {
-  const base = globalThis.fetch;
-  let soltar: () => void = () => {};
-  const puerta = new Promise<void>((resolver) => {
-    soltar = resolver;
-  });
-  vi.stubGlobal("fetch", async (entrada: Request) => {
-    if (entrada.method === "PUT") {
-      await puerta;
-    }
-    return base(entrada);
-  });
-  return () => soltar();
-}
-
 /** Cuáles de los cuatro campos se pueden editar. */
 const editables = () =>
   [banco(), titular(), numero(), instrucciones()].map((c) => !c.matches(":disabled"));
@@ -358,7 +343,7 @@ test("mientras envía, los campos y el botón se bloquean, y tras guardar se lib
   });
   abrir();
   await screen.findByLabelText("Banco");
-  const soltar = retenerPut();
+  const soltar = retener("PUT");
 
   fireEvent.click(guardar());
 
@@ -381,7 +366,7 @@ test("tras un 400 los campos se liberan, con lo escrito y el foco en el primer e
   abrir();
   await screen.findByLabelText("Banco");
   llenar({ banco: "BBVA", numero: CLABE });
-  const soltar = retenerPut();
+  const soltar = retener("PUT");
 
   fireEvent.click(guardar());
 
@@ -402,7 +387,7 @@ test("tras un 500 los campos se liberan", async () => {
   });
   abrir();
   await screen.findByLabelText("Banco");
-  const soltar = retenerPut();
+  const soltar = retener("PUT");
 
   fireEvent.click(guardar());
 
@@ -411,4 +396,169 @@ test("tras un 500 los campos se liberan", async () => {
   soltar();
   await screen.findByRole("alert");
   expect(editables()).toEqual(TODOS);
+});
+
+// --- Salir y volver con un guardado en curso (RN-3, issue #64) ---
+
+const NUEVOS = { ...GUARDADOS, banco: "Banorte" };
+const EVENTOS = { "GET /api/admin/eventos/": { status: 200, cuerpo: [] } };
+const LEIDOS = { status: 200, cuerpo: GUARDADOS };
+
+const salirYVolver = () => {
+  fireEvent.click(screen.getByRole("link", { name: "Sala llena" }));
+  fireEvent.click(screen.getByRole("link", { name: "Datos de cobro" }));
+};
+
+async function guardarSinEsperar() {
+  llenar({ banco: "Banorte" });
+  fireEvent.click(guardar());
+  await screen.findByRole("button", { name: "Guardando…" });
+}
+
+test("al volver con un guardado en curso no deja editar y al terminar muestra lo guardado", async () => {
+  servidorFalso({
+    ...SESION,
+    ...EVENTOS,
+    [`GET ${RUTA}`]: LEIDOS,
+    [`PUT ${RUTA}`]: { status: 200, cuerpo: NUEVOS },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+  const soltar = retener("PUT");
+  await guardarSinEsperar();
+
+  salirYVolver();
+
+  expect((await screen.findByRole("status")).textContent).toBe("Guardando tus datos de cobro…");
+  expect(screen.queryByLabelText("Banco")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Guardar" })).toBeNull();
+
+  soltar();
+  await screen.findByLabelText("Banco");
+  expect(banco().value).toBe("Banorte");
+  expect(editables()).toEqual(TODOS);
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("una lectura vieja que llega después del guardado no lo pisa", async () => {
+  let enServidor = GUARDADOS;
+  const { peticiones } = servidorFalso({
+    ...SESION,
+    ...EVENTOS,
+    [`GET ${RUTA}`]: () => ({ status: 200, cuerpo: enServidor }),
+    [`PUT ${RUTA}`]: { status: 200, cuerpo: NUEVOS },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+  const soltarPut = retener("PUT");
+  const soltarGet = retener("GET");
+  await guardarSinEsperar();
+  salirYVolver();
+  const lecturas = () => peticiones.filter((p) => p.metodo === "GET" && p.ruta === RUTA);
+  await waitFor(() => expect(lecturas()).toHaveLength(2));
+
+  soltarPut();
+  await waitFor(() => expect(banco().value).toBe("Banorte"));
+  enServidor = NUEVOS;
+  await act(async () => {
+    soltarGet();
+    await new Promise((resolver) => setTimeout(resolver, 0));
+  });
+  salirYVolver();
+
+  await screen.findByLabelText("Banco");
+  expect(banco().value).toBe("Banorte");
+});
+
+test("si el guardado que seguía en curso falla, lo dice y deja guardar de nuevo", async () => {
+  let intento = 0;
+  servidorFalso({
+    ...SESION,
+    ...EVENTOS,
+    [`GET ${RUTA}`]: LEIDOS,
+    [`PUT ${RUTA}`]: () => {
+      intento += 1;
+      return intento === 1 ? { status: 500, cuerpo: "boom" } : { status: 200, cuerpo: NUEVOS };
+    },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+  const soltar = retener("PUT");
+  await guardarSinEsperar();
+  salirYVolver();
+  await screen.findByText("Guardando tus datos de cobro…");
+
+  soltar();
+
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "No pudimos confirmar tus últimos cambios. Revisa los datos antes de guardar.",
+  );
+  expect(banco().value).toBe("BBVA");
+  llenar({ banco: "Banorte" });
+  fireEvent.click(guardar());
+  expect(await screen.findByText("Guardamos tus datos de cobro.")).toBeDefined();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+// RNF-2: la respuesta de un guardado de otra cuenta no entra a la caché de la actual.
+test("el guardado de la cuenta anterior no llega a la nueva", async () => {
+  const BETO = { usuario: "beto", nombre: "Beto" };
+  const DE_BETO = { ...GUARDADOS, banco: "HSBC", titular: "Beto Ruiz" };
+  let enServidor = GUARDADOS;
+  servidorFalso({
+    ...SESION,
+    ...EVENTOS,
+    "DELETE /api/admin/sesion/": { status: 204 },
+    "POST /api/admin/sesion/": () => {
+      enServidor = DE_BETO;
+      return { status: 200, cuerpo: BETO };
+    },
+    [`GET ${RUTA}`]: () => ({ status: 200, cuerpo: enServidor }),
+    [`PUT ${RUTA}`]: { status: 200, cuerpo: NUEVOS },
+  });
+  const consultas = abrir();
+  await screen.findByLabelText("Banco");
+  const soltar = retener("PUT");
+  await guardarSinEsperar();
+
+  fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+  fireEvent.change(await screen.findByLabelText("Usuario"), { target: { value: "beto" } });
+  fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "x" } });
+  fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
+  await screen.findByText("Beto");
+  if (!screen.queryByRole("heading", { name: "Datos de cobro" })) {
+    fireEvent.click(screen.getByRole("link", { name: "Datos de cobro" }));
+  }
+  await waitFor(() => expect(banco().value).toBe("HSBC"));
+
+  soltar();
+  await waitFor(() => expect(consultas.isMutating()).toBe(0));
+  salirYVolver();
+
+  await screen.findByLabelText("Banco");
+  expect(banco().value).toBe("HSBC");
+});
+
+test("si falla sin respuesta clara, al volver muestra lo que el servidor sí guardó", async () => {
+  let enServidor = GUARDADOS;
+  const { peticiones } = servidorFalso({
+    ...SESION,
+    ...EVENTOS,
+    [`GET ${RUTA}`]: () => ({ status: 200, cuerpo: enServidor }),
+    [`PUT ${RUTA}`]: { status: 502, cuerpo: "sin respuesta" },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+  const soltar = retener("PUT");
+  await guardarSinEsperar();
+  salirYVolver();
+  const lecturas = () => peticiones.filter((p) => p.metodo === "GET" && p.ruta === RUTA);
+  await waitFor(() => expect(lecturas()).toHaveLength(2));
+
+  enServidor = NUEVOS;
+  soltar();
+
+  await screen.findByRole("alert");
+  expect(banco().value).toBe("Banorte");
 });

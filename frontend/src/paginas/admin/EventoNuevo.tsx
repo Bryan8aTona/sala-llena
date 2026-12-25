@@ -14,10 +14,9 @@ export function EventoNuevo() {
         guardando={crear.isPending}
         error={crear.error}
         guardado={false}
-        onGuardar={(cuerpo, alFallar) =>
+        onGuardar={(cuerpo) =>
           crear.mutate(cuerpo, {
             onSuccess: (evento) => navegar(`/admin/eventos/${evento.id}`),
-            onError: alFallar,
           })
         }
       />

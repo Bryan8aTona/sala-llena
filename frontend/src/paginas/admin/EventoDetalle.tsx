@@ -134,11 +134,11 @@ function Contenido({ evento }: { evento: Evento }) {
           setAviso(null);
           accion.reset();
         }}
-        onGuardar={(cuerpo, alFallar) => {
+        onGuardar={(cuerpo) => {
           setGuardado(false);
           setAviso(null);
           accion.reset();
-          editar.mutate(cuerpo, { onSuccess: () => setGuardado(true), onError: alFallar });
+          editar.mutate(cuerpo, { onSuccess: () => setGuardado(true) });
         }}
       />
     </section>

@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../../App";
 import { alExpirarSesion } from "../../api/cliente";
-import { ponerCookieCsrf, servidorFalso } from "../../pruebas/servidor";
+import { ponerCookieCsrf, retener, servidorFalso } from "../../pruebas/servidor";
 
 // Spec 0006: pantallas de eventos (RN-4, RN-5, RNF-4, RNF-5, RNF-9, RNF-10).
 const SESION = {
@@ -394,4 +394,84 @@ test("al editar el formulario se quitan la lista de faltantes y el aviso anterio
   poner("Inicio", "2026-07-14T20:30");
 
   expect(screen.queryByText("Para publicar te falta:")).toBeNull();
+});
+
+// --- Mientras se guarda (RN-4, RN-5, issue #64) ---
+
+const CAMPOS_EVENTO = [
+  "Nombre del evento",
+  "Descripción (opcional)",
+  "Precio base (MXN)",
+  "Inicio",
+  "Cierre de apartados (opcional)",
+  "Máximo de lugares por apartado",
+  "Horas para transferir",
+  "Horas de prórroga",
+  "Pregunta para quien aparta (opcional)",
+];
+const editables = () => CAMPOS_EVENTO.filter((nombre) => !campo(nombre).matches(":disabled"));
+
+test("al editar, los campos se bloquean mientras envía y se liberan con el aviso", async () => {
+  servidorFalso({
+    ...SESION,
+    "GET /api/admin/eventos/7/": { status: 200, cuerpo: evento() },
+    "PATCH /api/admin/eventos/7/": { status: 200, cuerpo: evento({ nombre: "Nuevo" }) },
+    [`GET ${LISTA}`]: { status: 200, cuerpo: [] },
+  });
+  abrir("/admin/eventos/7");
+  await screen.findByRole("heading", { name: "Función privada" });
+  const soltar = retener("PATCH");
+
+  poner("Nombre del evento", "Nuevo");
+  fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+
+  await screen.findByRole("button", { name: "Guardando…" });
+  expect(editables()).toEqual([]);
+  soltar();
+  expect((await screen.findByRole("status")).textContent).toBe("Guardamos los cambios.");
+  expect(editables()).toEqual(CAMPOS_EVENTO);
+});
+
+test("al crear, los campos se bloquean mientras envía", async () => {
+  servidorFalso({
+    ...SESION,
+    ...COBRO,
+    [`POST ${LISTA}`]: { status: 201, cuerpo: evento() },
+    "GET /api/admin/eventos/7/": { status: 200, cuerpo: evento() },
+  });
+  abrir("/admin/eventos/nuevo");
+  await screen.findByRole("heading", { name: "Crear evento" });
+  const soltar = retener("POST");
+
+  fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+
+  await screen.findByRole("button", { name: "Guardando…" });
+  expect(editables()).toEqual([]);
+  soltar();
+  expect(await screen.findByRole("heading", { name: "Función privada" })).toBeDefined();
+});
+
+test("tras un 400 los campos se liberan, con lo escrito y el foco en el campo marcado", async () => {
+  servidorFalso({
+    ...SESION,
+    "GET /api/admin/eventos/7/": { status: 200, cuerpo: evento() },
+    "PATCH /api/admin/eventos/7/": {
+      status: 400,
+      cuerpo: { precio_base: ["Escribe el precio base."] },
+    },
+  });
+  abrir("/admin/eventos/7");
+  await screen.findByRole("heading", { name: "Función privada" });
+  const soltar = retener("PATCH");
+  poner("Nombre del evento", "Otro");
+
+  fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+
+  await screen.findByRole("button", { name: "Guardando…" });
+  expect(editables()).toEqual([]);
+  soltar();
+  await screen.findByText("Escribe el precio base.");
+  expect(editables()).toEqual(CAMPOS_EVENTO);
+  expect(campo("Nombre del evento").value).toBe("Otro");
+  await waitFor(() => expect(document.activeElement).toBe(campo("Precio base (MXN)")));
 });

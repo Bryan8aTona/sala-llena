@@ -8,6 +8,7 @@
   --color-acento-texto: #ffffff;
   --color-error: #a11a1a;
   --color-error-fondo: #fdecec;
+  --color-bloqueado: #e4e4ea;
   --espacio: 1rem;
   --radio: 0.5rem;
   --zona-tactil: 2.75rem; /* 44 px (RNF-5) */
@@ -49,4 +50,16 @@ a {
 :focus-visible {
   outline: 3px solid var(--color-acento);
   outline-offset: 2px;
+}
+
+/* Un campo bloqueado se distingue del editable sin perder contraste (RNF-5). `opacity` y
+   `-webkit-text-fill-color` evitan que Safari aclare su texto. */
+input:disabled,
+textarea:disabled {
+  border-style: dashed;
+  background: var(--color-bloqueado);
+  color: var(--color-texto-suave);
+  -webkit-text-fill-color: var(--color-texto-suave);
+  opacity: 1;
+  cursor: not-allowed;
 }
