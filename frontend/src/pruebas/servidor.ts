@@ -37,3 +37,21 @@ export function ponerCookieCsrf(valor: string | null) {
     ? `csrftoken=${valor}; path=/`
     : "csrftoken=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
 }
+
+/** Retiene las respuestas de un método para ver la pantalla a medio camino. Cada petición llega al
+ * servidor falso al enviarse; lo que espera es su respuesta. Se llama después de `servidorFalso`. */
+export function retener(metodo: string) {
+  const base = globalThis.fetch;
+  let soltar: () => void = () => {};
+  const puerta = new Promise<void>((resolver) => {
+    soltar = resolver;
+  });
+  vi.stubGlobal("fetch", async (entrada: Request) => {
+    const respuesta = await base(entrada);
+    if (entrada.method === metodo) {
+      await puerta;
+    }
+    return respuesta;
+  });
+  return () => soltar();
+}
