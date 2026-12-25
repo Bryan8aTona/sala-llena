@@ -111,7 +111,7 @@ function Formulario({ inicial, falloPrevio }: { inicial: Datos; falloPrevio: boo
       <fieldset className={estilos.campos} disabled={guardar.isPending}>
         {falloPrevio && guardar.isIdle && (
           <p className={estilos.error} role="alert">
-            No pudimos guardar tus últimos cambios. Escríbelos de nuevo.
+            No pudimos confirmar tus últimos cambios. Revisa los datos antes de guardar.
           </p>
         )}
         <div className={estilos.campo}>

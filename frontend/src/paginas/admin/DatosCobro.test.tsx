@@ -492,7 +492,7 @@ test("si el guardado que seguía en curso falla, lo dice y deja guardar de nuevo
   soltar();
 
   expect((await screen.findByRole("alert")).textContent).toBe(
-    "No pudimos guardar tus últimos cambios. Escríbelos de nuevo.",
+    "No pudimos confirmar tus últimos cambios. Revisa los datos antes de guardar.",
   );
   expect(banco().value).toBe("BBVA");
   llenar({ banco: "Banorte" });
@@ -538,4 +538,27 @@ test("el guardado de la cuenta anterior no llega a la nueva", async () => {
 
   await screen.findByLabelText("Banco");
   expect(banco().value).toBe("HSBC");
+});
+
+test("si falla sin respuesta clara, al volver muestra lo que el servidor sí guardó", async () => {
+  let enServidor = GUARDADOS;
+  const { peticiones } = servidorFalso({
+    ...SESION,
+    ...EVENTOS,
+    [`GET ${RUTA}`]: () => ({ status: 200, cuerpo: enServidor }),
+    [`PUT ${RUTA}`]: { status: 502, cuerpo: "sin respuesta" },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+  const soltar = retener("PUT");
+  await guardarSinEsperar();
+  salirYVolver();
+  const lecturas = () => peticiones.filter((p) => p.metodo === "GET" && p.ruta === RUTA);
+  await waitFor(() => expect(lecturas()).toHaveLength(2));
+
+  enServidor = NUEVOS;
+  soltar();
+
+  await screen.findByRole("alert");
+  expect(banco().value).toBe("Banorte");
 });
