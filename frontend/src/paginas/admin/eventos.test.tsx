@@ -311,7 +311,14 @@ test("publicar rechazado dice qué falta y enlaza cada requisito", async () => {
 
   const alerta = await screen.findByRole("alert");
   expect(within(alerta).getByText("Para publicar te falta:")).toBeDefined();
-  expect(within(alerta).getByText("Configura los lugares del evento.")).toBeDefined();
+  expect(
+    within(alerta)
+      .getByRole("link", { name: "Configura los lugares del evento." })
+      .getAttribute("href"),
+  ).toBe("/admin/eventos/7/lugares");
+  expect(screen.getByRole("link", { name: "Configurar lugares" }).getAttribute("href")).toBe(
+    "/admin/eventos/7/lugares",
+  );
   expect(
     within(alerta).getByRole("link", { name: "Agrega tus datos de cobro." }).getAttribute("href"),
   ).toBe("/admin/datos-cobro");

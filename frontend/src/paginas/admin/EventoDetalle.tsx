@@ -78,6 +78,9 @@ function Contenido({ evento }: { evento: Evento }) {
       <p>
         <EstadoEvento evento={evento} />
       </p>
+      <Link className="enlace-tactil" to={`/admin/eventos/${evento.id}/lugares`}>
+        Configurar lugares
+      </Link>
       <div className={estilos.acciones}>
         {evento.estado === "borrador" && boton("publicar", "Publicar")}
         {evento.estado === "publicado" && boton("pausar", "Pausar")}
@@ -97,7 +100,11 @@ function Contenido({ evento }: { evento: Evento }) {
                 </button>
               </li>
             )}
-            {faltantes.lugares && <li>{faltantes.lugares}</li>}
+            {faltantes.lugares && (
+              <li>
+                <Link to={`/admin/eventos/${evento.id}/lugares`}>{faltantes.lugares}</Link>
+              </li>
+            )}
             {faltantes.datos_cobro && (
               <li>
                 <Link to="/admin/datos-cobro">{faltantes.datos_cobro}</Link>
