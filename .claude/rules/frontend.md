@@ -13,5 +13,6 @@ paths:
 - Cancelar, anular y deshacer piden confirmación antes de llamar a la API (RNF-11).
 - Los guardados usan `useGuardar` (`src/api/guardado.ts`); el lint impide `useMutation` fuera de ahí y de `sesion.ts`.
 - Mientras se guarda, bloquea el formulario que la respuesta va a reemplazar.
+- Un aviso sobre una acción va junto a su botón; compruébalo a 360 px sin desplazar la pantalla.
 - Al editar, envía solo los campos que la persona cambió.
 - Las pruebas buscan por rol y texto visible (`getByRole`, `getByText`), no por clases ni ids.
