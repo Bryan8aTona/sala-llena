@@ -172,7 +172,7 @@ def planear_numerada(
             key=lambda lugar: (lugar.fila or 0, lugar.columna or 0),
         )
         if perdidos:
-            lista = _enumerar([lugar.etiqueta for lugar in perdidos])
+            lista = enumerar([lugar.etiqueta for lugar in perdidos])
             errores["lugares_quitados"] = [f"No puedes quitar lugares ocupados: {lista}."]
 
     if errores:
@@ -233,7 +233,7 @@ def planear_general(
     return Plan(crear, [], desactivar)
 
 
-def _enumerar(textos: list[str]) -> str:
+def enumerar(textos: list[str]) -> str:
     """«A3», «A3 y B4», «A3, A4 y B4»."""
     if len(textos) == 1:
         return textos[0]

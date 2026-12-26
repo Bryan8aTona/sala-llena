@@ -156,6 +156,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/eventos/{id}/ventas/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar las ventas vigentes de un evento */
+        get: operations["eventos_ventas_list"];
+        put?: never;
+        /** Registrar una venta de efectivo o cortesía */
+        post: operations["eventos_ventas_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/eventos/{id}/ventas/{venta_id}/anular/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Anular una venta */
+        post: operations["eventos_ventas_anular_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/sesion/": {
         parameters: {
             query?: never;
@@ -189,6 +224,11 @@ export interface components {
             columnas?: number;
             lugares?: components["schemas"]["LugarPedido"][];
             cupo?: number;
+        };
+        /** @description 409: `lugares` son los `id` ocupados; va vacía cuando no aplica. */
+        ConflictoVenta: {
+            detail: string;
+            lugares: number[];
         };
         /** @description `nombre` y `precio_base` son obligatorios; el resto, opcional. */
         CrearEvento: {
@@ -268,13 +308,16 @@ export interface components {
             lugares?: string[];
             datos_cobro?: string[];
         };
-        /**
-         * @description * `borrador` - borrador
-         *     * `publicado` - publicado
-         *     * `pausado` - pausado
-         * @enum {string}
-         */
-        EstadoEnum: "borrador" | "publicado" | "pausado";
+        /** @description 400: una lista de mensajes por cada campo con error. */
+        ErrorVenta: {
+            clave?: string[];
+            tipo?: string[];
+            nombre?: string[];
+            telefono?: string[];
+            lugares?: string[];
+            cantidad?: string[];
+            detail?: string;
+        };
         /**
          * @description El evento tal como lo ve la persona organizadora.
          *
@@ -286,7 +329,7 @@ export interface components {
             readonly nombre: string;
             readonly descripcion: string;
             readonly slug_publico: string;
-            readonly estado: components["schemas"]["EstadoEnum"];
+            readonly estado: components["schemas"]["EventoEstadoEnum"];
             readonly modalidad: (components["schemas"]["ModalidadEnum"] | components["schemas"]["NullEnum"]) | null;
             /** Format: date-time */
             readonly inicio: string | null;
@@ -302,6 +345,13 @@ export interface components {
             readonly creado_en: string;
             readonly apartados_abiertos: boolean;
         };
+        /**
+         * @description * `borrador` - borrador
+         *     * `publicado` - publicado
+         *     * `pausado` - pausado
+         * @enum {string}
+         */
+        EventoEstadoEnum: "borrador" | "publicado" | "pausado";
         /** @description Los cuatro campos; `instrucciones` es opcional (si falta, queda vacío). */
         GuardarDatosCobro: {
             banco: string;
@@ -330,6 +380,12 @@ export interface components {
             etiqueta: string;
             /** Format: decimal */
             precio?: string | null;
+        };
+        LugarVendido: {
+            id: number;
+            etiqueta: string;
+            /** Format: decimal */
+            precio: string;
         };
         Lugares: {
             modalidad: (components["schemas"]["ModalidadEnum"] | components["schemas"]["NullEnum"]) | null;
@@ -363,6 +419,45 @@ export interface components {
             /** Format: decimal */
             precio_base?: string;
         };
+        /** @description Numerada: `lugares`. General: `cantidad`. Lo de la otra modalidad se ignora. */
+        RegistrarVenta: {
+            /**
+             * Format: uuid
+             * @description Un UUID por intento: repetirlo no crea otra venta.
+             */
+            clave: string;
+            tipo: components["schemas"]["TipoEnum"];
+            nombre: string;
+            telefono?: string | null;
+            lugares?: number[] | null;
+            cantidad?: number | null;
+        };
+        /**
+         * @description * `efectivo` - efectivo
+         *     * `cortesia` - cortesia
+         * @enum {string}
+         */
+        TipoEnum: "efectivo" | "cortesia";
+        Venta: {
+            id: number;
+            tipo: components["schemas"]["TipoEnum"];
+            estado: components["schemas"]["VentaEstadoEnum"];
+            referencia: string;
+            nombre: string;
+            telefono: string | null;
+            cantidad: number;
+            lugares: components["schemas"]["LugarVendido"][];
+            /** Format: decimal */
+            total: string;
+            /** Format: date-time */
+            creado_en: string;
+        };
+        /**
+         * @description * `pagado` - pagado
+         *     * `cancelado` - cancelado
+         * @enum {string}
+         */
+        VentaEstadoEnum: "pagado" | "cancelado";
     };
     responses: never;
     parameters: never;
@@ -927,6 +1022,162 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    eventos_ventas_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Venta"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    eventos_ventas_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegistrarVenta"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Venta"];
+                };
+            };
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Venta"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorVenta"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictoVenta"];
+                };
+            };
+        };
+    };
+    eventos_ventas_anular_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                venta_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Venta"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

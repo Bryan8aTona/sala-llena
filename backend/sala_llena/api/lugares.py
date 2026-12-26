@@ -199,9 +199,7 @@ class VistaLugaresEvento(APIView):
         datos = ConfigurarLugaresSerializer(data=_cuerpo(request))
         datos.is_valid(raise_exception=True)
         try:
-            estado = configurar_lugares(
-                _cuenta(request), pk, _pedido(datos.validated_data), timezone.now()
-            )
+            estado = configurar_lugares(_cuenta(request), pk, _pedido(datos.validated_data))
         except EventoNoEncontrado as error:
             raise NotFound from error
         except LugaresInvalidos as error:

@@ -10,6 +10,7 @@ clasifiques:
 """
 
 import json
+import uuid
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -24,10 +25,14 @@ from rest_framework.test import APIClient
 from sala_llena.aplicacion.cobro import guardar_datos_cobro
 from sala_llena.aplicacion.eventos import crear_evento, pausar_evento, publicar_evento
 from sala_llena.aplicacion.lugares import PedidoGeneral, configurar_lugares
+from sala_llena.aplicacion.ventas import PedidoVenta, Venta, registrar_venta
+from sala_llena.datos.apartados import Apartado, Asignacion
 from sala_llena.datos.cobro import DatosCobro
 from sala_llena.datos.cuentas import Cuenta
 from sala_llena.datos.eventos import Evento
+from sala_llena.datos.historial import RegistroHistorial
 from sala_llena.datos.lugares import Lugar
+from sala_llena.dominio.apartados import Tipo
 
 PREFIJO_ADMIN = "api/admin/"
 METODOS_ESTANDAR = ("DELETE", "GET", "PATCH", "POST", "PUT")
@@ -123,6 +128,27 @@ def _accion_aislada(crear: Callable[[Cuenta], Evento]) -> Caso:
     )
 
 
+def _con_venta_de(cuenta: Cuenta) -> tuple[Evento, Venta]:
+    evento = _evento_de(cuenta)
+    configurar_lugares(cuenta, evento.pk, PedidoGeneral(10), datetime.now(UTC))
+    pedido = PedidoVenta(uuid.uuid4(), Tipo.EFECTIVO, "Comprador secreto de Ana", cantidad=2)
+    venta, _ = registrar_venta(cuenta, evento.pk, pedido, datetime.now(UTC))
+    return evento, venta
+
+
+def _guardado_con_ventas(evento: Evento) -> tuple[Any, ...]:
+    """El evento, sus lugares, apartados, asignaciones e historial."""
+    consultas = (
+        Apartado.objects.filter(evento=evento),
+        Asignacion.objects.filter(apartado__evento=evento),
+        RegistroHistorial.objects.filter(evento=evento),
+    )
+    return (
+        _guardado_con_lugares(evento),
+        *([dict(fila) for fila in consulta.order_by("id").values()] for consulta in consultas),
+    )
+
+
 def _datos_cobro_de(cuenta: Cuenta) -> DatosCobro:
     return guardar_datos_cobro(
         cuenta,
@@ -164,6 +190,28 @@ AISLADAS: dict[str, Caso] = {
         argumentos_inexistentes={"pk": 999_999_999},
         estado=_guardado_con_lugares,
         cuerpo={"modalidad": "general", "cupo": 5},
+    ),
+    "admin-evento-ventas": Caso(
+        tipo="detalle",
+        metodos=("GET", "POST"),
+        crear=lambda cuenta: _con_venta_de(cuenta)[0],
+        argumentos=lambda evento: {"pk": evento.pk},
+        argumentos_inexistentes={"pk": 999_999_999},
+        estado=_guardado_con_ventas,
+        cuerpo={
+            "clave": "11111111-1111-4111-8111-111111111111",
+            "tipo": "efectivo",
+            "nombre": "Venta de Beto",
+            "cantidad": 1,
+        },
+    ),
+    "admin-venta-anular": Caso(
+        tipo="detalle",
+        metodos=("POST",),
+        crear=_con_venta_de,
+        argumentos=lambda par: {"pk": par[0].pk, "venta_id": par[1].id},
+        argumentos_inexistentes={"pk": 999_999_999, "venta_id": 999_999_999},
+        estado=lambda par: _guardado_con_ventas(par[0]),
     ),
     "admin-evento-publicar": _accion_aislada(_completo_de),
     "admin-evento-pausar": _accion_aislada(_publicado_de),

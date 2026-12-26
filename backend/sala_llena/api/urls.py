@@ -16,6 +16,7 @@ from sala_llena.api.eventos import (
 )
 from sala_llena.api.lugares import VistaLugaresEvento
 from sala_llena.api.sesion import VistaSesion
+from sala_llena.api.ventas import VistaAnularVenta, VistaVentas
 
 urlpatterns: list[URLPattern | URLResolver] = [
     path("admin/sesion/", VistaSesion.as_view(), name="admin-sesion"),
@@ -30,5 +31,11 @@ urlpatterns: list[URLPattern | URLResolver] = [
         "admin/eventos/<int:pk>/lugares/",
         VistaLugaresEvento.as_view(),
         name="admin-evento-lugares",
+    ),
+    path("admin/eventos/<int:pk>/ventas/", VistaVentas.as_view(), name="admin-evento-ventas"),
+    path(
+        "admin/eventos/<int:pk>/ventas/<int:venta_id>/anular/",
+        VistaAnularVenta.as_view(),
+        name="admin-venta-anular",
     ),
 ]

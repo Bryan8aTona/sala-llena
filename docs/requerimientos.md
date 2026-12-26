@@ -84,8 +84,8 @@ Fuente: `docs/brief.md`. Las horas se guardan en UTC y se muestran en hora de la
 - **Casos borde:** el máximo es un entero de 1 a 100; pedir cero lugares o más del máximo se rechaza; el máximo no aplica a ventas manuales.
 
 ### RN-16: Teléfono
-- **Regla:** El teléfono se normaliza a 10 dígitos (se quitan espacios, guiones, paréntesis y el prefijo +52 o 52). No se verifica.
-- **Casos borde:** un teléfono que tras normalizar no tiene 10 dígitos se rechaza; «55 1234 5678», «+52 5512345678» y «(55)1234-5678» son el mismo teléfono.
+- **Regla:** El teléfono se normaliza a 10 dígitos (se quitan espacios, guiones, paréntesis y el prefijo +52, 52 o +52 1). No se verifica.
+- **Casos borde:** un teléfono que tras normalizar no tiene 10 dígitos se rechaza; «55 1234 5678», «+52 5512345678», «+52 1 55 1234 5678» (como lo copian algunas apps de mensajes) y «(55)1234-5678» son el mismo teléfono; un número de 10 dígitos que empieza con 52 no se toca.
 
 ### RN-17: Un apartado sin pagar por teléfono
 - **Regla:** Un teléfono no puede tener más de un apartado sin pagar a la vez en el mismo evento.
@@ -127,7 +127,7 @@ Fuente: `docs/brief.md`. Las horas se guardan en UTC y se muestran en hora de la
 
 ### RN-26: Ventas manuales
 - **Regla:** La persona organizadora registra ventas manuales de tipo efectivo o cortesía, con nombre obligatorio y teléfono opcional. En numerados elige los lugares; en entrada general indica la cantidad y el sistema asigna. Una venta de efectivo cobra el precio vigente de cada lugar; una cortesía, $0.
-- **Casos borde:** se permiten en borrador, en pausa, después del cierre y después del inicio del evento; respetan RN-14 (ningún lugar dos veces); no aplican RN-15, RN-17 ni RN-18; anular una venta libera sus lugares, queda en el historial y deja de sumar a lo cobrado.
+- **Casos borde:** se permiten en borrador, en pausa, después del cierre y después del inicio del evento; respetan RN-14 (ningún lugar dos veces); no aplican RN-15, RN-17 ni RN-18; anular una venta libera sus lugares, queda en el historial y deja de sumar a lo cobrado; anularla de nuevo no cambia nada; repetir el envío del mismo registro no crea otra venta; se exige que el evento tenga sus lugares configurados.
 
 ### RN-27: Resumen y punto de equilibrio
 - **Regla:** El resumen del evento muestra: lugares libres y ocupados; cobrado (apartados pagados más ventas de efectivo vigentes); pendiente (total de apartados sin pagar); total de gastos; y la diferencia entre cobrado y gastos, indicando si ya se cubrieron los costos y cuánto falta o cuánto se gana.
