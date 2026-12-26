@@ -143,7 +143,7 @@ No revisa el estado del evento, sus fechas, el máximo por apartado ni los lími
   - `ocupacion.py`: `ocupacion_de(evento, ahora)` conserva su firma. Dos consultas: lugares de `ocupando(ahora)` y si el evento tiene algún apartado, en cualquier estado.
 - `backend/sala_llena/models.py`: exporta los tres modelos.
 - `backend/sala_llena/aplicacion/`:
-  - `ventas.py` (nuevo): `registrar_venta(cuenta, evento_id, pedido: PedidoVenta, ahora) -> tuple[Venta, bool]` (el booleano dice si se creó), `anular_venta(cuenta, evento_id, venta_id, ahora) -> Venta`, `listar_ventas(cuenta, evento_id) -> list[Venta]` y `VentaNoEncontrada`. `Venta` es la dataclass de la respuesta.
+  - `ventas.py` (nuevo): `registrar_venta(cuenta, evento_id, pedido: PedidoVenta, ahora) -> tuple[Venta, bool]` (el booleano dice si se creó), `anular_venta(cuenta, evento_id, venta_id, ahora) -> Venta`, `listar_ventas(cuenta, evento_id) -> list[Venta]` y `VentaNoEncontrada`. `Venta` es la dataclass de la respuesta. `ahora` es opcional: sin él se toma ya con el evento bloqueado, para que lo vencido mientras se esperaba no ocupe (igual en `configurar_lugares`).
   - `vencimientos.py` (nuevo): `vencer_pendientes`. `historial.py` (nuevo): `registrar_en_historial`, solo inserta.
   - `eventos.py`: `_bloqueado` pasa a `evento_bloqueado`, compartida con `lugares.py` y `ventas.py`.
   - `lugares.py`: `configurar_lugares` llama a `vencer_pendientes` antes de leer la ocupación.

@@ -6,6 +6,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from django.db import models, transaction
+from django.utils import timezone
 
 from sala_llena.aplicacion.eventos import EventoNoEncontrado, evento_bloqueado
 from sala_llena.aplicacion.vencimientos import vencer_pendientes
@@ -72,7 +73,10 @@ def obtener_lugares(cuenta: Cuenta, evento_id: int, ahora: datetime) -> EstadoLu
 
 
 def configurar_lugares(
-    cuenta: Cuenta, evento_id: int, pedido: PedidoNumerada | PedidoGeneral, ahora: datetime
+    cuenta: Cuenta,
+    evento_id: int,
+    pedido: PedidoNumerada | PedidoGeneral,
+    ahora: datetime | None = None,
 ) -> EstadoLugares:
     """Deja los lugares como dice `pedido`, todo o nada. Con el evento bloqueado (ADR 0004), la
     ocupación no cambia entre que se revisa y se escribe. Lanza `LugaresInvalidos`.
@@ -80,6 +84,7 @@ def configurar_lugares(
     RN-4, RN-9: con el evento publicado o en pausa, una cuadrícula sin lugares se rechaza."""
     with transaction.atomic():
         evento = evento_bloqueado(cuenta, evento_id)
+        ahora = ahora or timezone.now()  # tras esperar el turno: lo vencido entretanto no ocupa
         vencer_pendientes(evento, ahora)
         if (
             exige_requisitos(Estado(evento.estado))

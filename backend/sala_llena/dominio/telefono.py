@@ -1,6 +1,9 @@
 """Teléfono a 10 dígitos (RN-16). No se verifica que exista."""
 
-_SEPARADORES = str.maketrans("", "", "-()")
+import unicodedata
+
+# Cualquier guion (Pd) y las marcas invisibles de formato (Cf) que traen algunos números copiados.
+_CATEGORIAS_DE_ADORNO = frozenset({"Cf", "Pd"})
 _DIGITOS = frozenset("0123456789")
 LARGO = 10
 
@@ -15,7 +18,11 @@ def normalizar_telefono(texto: str) -> str:
     """Quita espacios, guiones y paréntesis y el prefijo de México: «+52», «52» o «521» (así
     vienen algunos números copiados de WhatsApp). Un número de 10 dígitos que empieza con 52 no se
     toca. Lanza `TelefonoInvalido`."""
-    numero = "".join(texto.split()).translate(_SEPARADORES)
+    numero = "".join(
+        c
+        for c in "".join(texto.split())
+        if c not in "()" and unicodedata.category(c) not in _CATEGORIAS_DE_ADORNO
+    )
     if numero.startswith("+52"):
         numero = numero.removeprefix("+52")
         if len(numero) == LARGO + 1:

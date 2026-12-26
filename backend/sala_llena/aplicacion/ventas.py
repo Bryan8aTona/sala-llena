@@ -2,6 +2,8 @@
 
 No revisan el estado del evento ni sus fechas: se vende en borrador, en pausa, después del cierre
 y después del inicio. Toda consulta pasa por `de_cuenta` (ADR 0008).
+
+Sin `ahora`, la hora se toma ya con el evento bloqueado; las pruebas la fijan.
 """
 
 from collections.abc import Sequence
@@ -12,6 +14,7 @@ from typing import Any
 from uuid import UUID
 
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from sala_llena.aplicacion.eventos import evento_bloqueado, obtener_evento
 from sala_llena.aplicacion.historial import Cambio, registrar_en_historial
@@ -84,7 +87,7 @@ class Venta:
 
 
 def registrar_venta(
-    cuenta: Cuenta, evento_id: int, pedido: PedidoVenta, ahora: datetime
+    cuenta: Cuenta, evento_id: int, pedido: PedidoVenta, ahora: datetime | None = None
 ) -> tuple[Venta, bool]:
     """Vende todo lo pedido o nada (RN-14), con el evento bloqueado (ADR 0004). Devuelve la venta
     y si se creó ahora: con una `clave` ya usada en el evento devuelve la de entonces.
@@ -92,6 +95,7 @@ def registrar_venta(
     Lanza `EventoNoEncontrado`, `VentaInvalida` o `VentaEnConflicto`."""
     with transaction.atomic():
         evento = evento_bloqueado(cuenta, evento_id)
+        ahora = ahora or timezone.now()  # tras esperar el turno: lo vencido entretanto no ocupa
         pedido = _normalizado(pedido)
 
         # Antes de mirar la ocupación: los lugares de un reintento los ocupa su propia venta.
@@ -120,11 +124,14 @@ def registrar_venta(
         return venta, True
 
 
-def anular_venta(cuenta: Cuenta, evento_id: int, venta_id: int, ahora: datetime) -> Venta:
+def anular_venta(
+    cuenta: Cuenta, evento_id: int, venta_id: int, ahora: datetime | None = None
+) -> Venta:
     """Libera los lugares y deja de sumar a lo cobrado, sin borrar nada (RN-26, RN-31). Anular
     una venta ya anulada no cambia nada."""
     with transaction.atomic():
         evento = evento_bloqueado(cuenta, evento_id)
+        ahora = ahora or timezone.now()
         vencer_pendientes(evento, ahora)
         apartado = (
             Apartado.objects.de_cuenta(cuenta).filter(evento=evento).ventas().filter(pk=venta_id)

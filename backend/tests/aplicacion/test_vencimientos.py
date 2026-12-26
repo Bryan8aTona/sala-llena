@@ -10,15 +10,18 @@ from decimal import Decimal
 import pytest
 from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
-from sala_llena.aplicacion.vencimientos import vencer_pendientes
-from sala_llena.aplicacion.ventas import PedidoVenta, anular_venta, registrar_venta
+from django.utils import timezone
 
-from sala_llena.aplicacion.eventos import crear_evento
+from sala_llena.aplicacion import lugares as casos_de_lugares
+from sala_llena.aplicacion import ventas as casos_de_ventas
+from sala_llena.aplicacion.eventos import crear_evento, evento_bloqueado
 from sala_llena.aplicacion.lugares import (
     PedidoGeneral,
     configurar_lugares,
     obtener_lugares,
 )
+from sala_llena.aplicacion.vencimientos import vencer_pendientes
+from sala_llena.aplicacion.ventas import PedidoVenta, anular_venta, registrar_venta
 from sala_llena.datos.apartados import Apartado, Asignacion
 from sala_llena.datos.cuentas import Cuenta
 from sala_llena.datos.eventos import Evento
@@ -195,3 +198,33 @@ def test_un_lugar_vencido_sin_materializar_se_puede_quitar(
     assert not Lugar.objects.get(evento=evento, etiqueta="2").activo
     # Con un apartado vencido, la modalidad sigue fija (RN-8).
     assert not obtener_lugares(cuenta_a, evento.pk, AHORA).modalidad_editable
+
+
+@pytest.mark.parametrize("operacion", ["vender", "anular", "configurar"])
+def test_sin_ahora_la_hora_se_toma_ya_con_el_bloqueo(  # RN-20
+    cuenta_a: Cuenta, monkeypatch: pytest.MonkeyPatch, operacion: str
+) -> None:
+    """El apartado vence mientras la petición espera su turno: ya no ocupa."""
+    evento = evento_de(cuenta_a, cupo=2)
+    venta, _ = registrar_venta(cuenta_a, evento.pk, pedido(1), AHORA)
+    vencido = en_linea(evento, "2", AHORA + UNA_HORA)
+    reloj = [AHORA]
+    monkeypatch.setattr(timezone, "now", lambda: reloj[0])
+
+    def tras_esperar(cuenta: Cuenta, evento_id: int) -> Evento:
+        bloqueado = evento_bloqueado(cuenta, evento_id)
+        reloj[0] = AHORA + 2 * UNA_HORA
+        return bloqueado
+
+    for modulo in (casos_de_ventas, casos_de_lugares):
+        monkeypatch.setattr(modulo, "evento_bloqueado", tras_esperar)
+
+    if operacion == "vender":
+        nueva, _ = registrar_venta(cuenta_a, evento.pk, pedido(1))
+        assert nueva.creado_en == AHORA + 2 * UNA_HORA
+    elif operacion == "anular":
+        anular_venta(cuenta_a, evento.pk, venta.id)
+    else:
+        configurar_lugares(cuenta_a, evento.pk, PedidoGeneral(1))
+
+    assert estado_de(vencido) == ("vencido", [False])

@@ -16,6 +16,8 @@ from sala_llena.dominio.telefono import TelefonoInvalido, normalizar_telefono
         "525512345678",
         "+52 (55) 1234-5678",
         "\u00a055\u00a01234\t5678\n",  # espacios de no separación y de otros tipos
+        "\u202a+52 55 1234 5678\u202c",  # copiado de contactos: marcas de dirección invisibles
+        "\u200e55\u20111234\u20135678",  # guion de no separación y guion corto tipográfico
     ],
 )
 def test_formas_de_escribir_el_mismo_telefono(texto: str) -> None:  # RN-16

@@ -1,4 +1,5 @@
-"""Vencimiento perezoso (ADR 0003): toda escritura sobre un evento materializa antes lo vencido."""
+"""Vencimiento perezoso (ADR 0003): registrar, anular y configurar lugares, que cambian la
+ocupación (ADR 0004), materializan antes lo vencido."""
 
 from datetime import datetime
 

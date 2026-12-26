@@ -8,7 +8,6 @@ formados, y los rechaza solo si aplican.
 
 from typing import Any
 
-from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema, extend_schema_field
 from rest_framework import serializers, status
@@ -196,7 +195,7 @@ class VistaVentas(APIView):
             cantidad=valores.get("cantidad"),
         )
         try:
-            venta, creada = registrar_venta(_cuenta(request), pk, pedido, timezone.now())
+            venta, creada = registrar_venta(_cuenta(request), pk, pedido)
         except EventoNoEncontrado as error:
             raise NotFound from error
         except VentaInvalida as error:
@@ -224,7 +223,7 @@ class VistaAnularVenta(APIView):
     )
     def post(self, request: Request, pk: int, venta_id: int) -> Response:
         try:
-            venta = anular_venta(_cuenta(request), pk, venta_id, timezone.now())
+            venta = anular_venta(_cuenta(request), pk, venta_id)
         except (EventoNoEncontrado, VentaNoEncontrada) as error:
             raise NotFound from error
         return Response(VentaSerializer(venta).data)
