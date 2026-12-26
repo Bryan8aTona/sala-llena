@@ -24,12 +24,14 @@ from rest_framework.test import APIClient
 
 from sala_llena.aplicacion.cobro import guardar_datos_cobro
 from sala_llena.aplicacion.eventos import crear_evento, pausar_evento, publicar_evento
+from sala_llena.aplicacion.gastos import agregar_gasto
 from sala_llena.aplicacion.lugares import PedidoGeneral, configurar_lugares
 from sala_llena.aplicacion.ventas import PedidoVenta, Venta, registrar_venta
 from sala_llena.datos.apartados import Apartado, Asignacion
 from sala_llena.datos.cobro import DatosCobro
 from sala_llena.datos.cuentas import Cuenta
 from sala_llena.datos.eventos import Evento
+from sala_llena.datos.gastos import Gasto
 from sala_llena.datos.historial import RegistroHistorial
 from sala_llena.datos.lugares import Lugar
 from sala_llena.dominio.apartados import Tipo
@@ -149,6 +151,26 @@ def _guardado_con_ventas(evento: Evento) -> tuple[Any, ...]:
     )
 
 
+def _con_gasto_de(cuenta: Cuenta) -> tuple[Evento, Gasto]:
+    evento = _evento_de(cuenta)
+    gasto, _ = agregar_gasto(
+        cuenta, evento.pk, uuid.uuid4(), "Gasto secreto de Ana", Decimal("5000")
+    )
+    return evento, gasto
+
+
+def _guardado_con_gastos(evento: Evento) -> tuple[Any, ...]:
+    """El evento, sus gastos e historial."""
+    consultas = (
+        Gasto.objects.filter(evento=evento),
+        RegistroHistorial.objects.filter(evento=evento),
+    )
+    return (
+        _guardado(evento),
+        *([dict(fila) for fila in consulta.order_by("id").values()] for consulta in consultas),
+    )
+
+
 def _datos_cobro_de(cuenta: Cuenta) -> DatosCobro:
     return guardar_datos_cobro(
         cuenta,
@@ -212,6 +234,36 @@ AISLADAS: dict[str, Caso] = {
         argumentos=lambda par: {"pk": par[0].pk, "venta_id": par[1].id},
         argumentos_inexistentes={"pk": 999_999_999, "venta_id": 999_999_999},
         estado=lambda par: _guardado_con_ventas(par[0]),
+    ),
+    "admin-evento-gastos": Caso(
+        tipo="detalle",
+        metodos=("GET", "POST"),
+        crear=lambda cuenta: _con_gasto_de(cuenta)[0],
+        argumentos=lambda evento: {"pk": evento.pk},
+        argumentos_inexistentes={"pk": 999_999_999},
+        estado=_guardado_con_gastos,
+        cuerpo={
+            "clave": "11111111-1111-4111-8111-111111111111",
+            "concepto": "Gasto de Beto",
+            "monto": "1",
+        },
+    ),
+    "admin-gasto": Caso(
+        tipo="detalle",
+        metodos=("PATCH",),
+        crear=_con_gasto_de,
+        argumentos=lambda par: {"pk": par[0].pk, "gasto_id": par[1].pk},
+        argumentos_inexistentes={"pk": 999_999_999, "gasto_id": 999_999_999},
+        estado=lambda par: _guardado_con_gastos(par[0]),
+        cuerpo={"concepto": "Robado por Beto"},
+    ),
+    "admin-gasto-anular": Caso(
+        tipo="detalle",
+        metodos=("POST",),
+        crear=_con_gasto_de,
+        argumentos=lambda par: {"pk": par[0].pk, "gasto_id": par[1].pk},
+        argumentos_inexistentes={"pk": 999_999_999, "gasto_id": 999_999_999},
+        estado=lambda par: _guardado_con_gastos(par[0]),
     ),
     "admin-evento-publicar": _accion_aislada(_completo_de),
     "admin-evento-pausar": _accion_aislada(_publicado_de),
