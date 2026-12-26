@@ -88,7 +88,7 @@ No cambia el alcance de la v1; define qué queda usable primero.
 
 ## Fecha objetivo
 
-Primera versión funcional y desplegada a mediados de enero de 2027 (meta aproximada; no depende de la fecha de un evento).
+Sin fecha fija: la primera versión está lista cuando el alcance mínimo esté completo y desplegado.
 
 ## Alternativas consideradas
 
