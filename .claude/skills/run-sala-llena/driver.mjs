@@ -12,6 +12,9 @@
 //   noscroll                    falla si la página se desplaza en horizontal (RNF-4)
 //   ss <nombre>                 guarda <SHOTS>/<nombre>.png
 //   errors                      falla si hubo excepciones o errores de consola
+//   retener <método> <ruta>     retiene las respuestas de ese método y ruta (* vale un segmento)
+//   soltar <método> <ruta>      espera una respuesta retenida, la entrega y deja de retener
+//   soltar <método> <ruta> perdida   igual, pero la página recibe un 502
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -65,6 +68,8 @@ let socket;
 let siguiente = 0;
 const pendientes = new Map();
 const errores = [];
+/** Lo que se está reteniendo: «MÉTODO ruta» → patrón y peticiones en pausa. */
+const retenciones = new Map();
 
 function cdp(method, params = {}) {
   const id = ++siguiente;
@@ -88,6 +93,24 @@ function cdp(method, params = {}) {
   });
 }
 
+function alPausar({ requestId, request }) {
+  const { pathname } = new URL(request.url);
+  for (const { metodo, patron, retenidas } of retenciones.values()) {
+    if (request.method === metodo && patron.test(pathname)) {
+      retenidas.push(requestId);
+      return;
+    }
+  }
+  // Falla si la página ya canceló la petición; no hay nada que entregar.
+  cdp("Fetch.continueRequest", { requestId }).catch(() => {});
+}
+
+function leerRetencion(resto) {
+  const [metodo = "", ruta = "", ...sobran] = resto.split(/\s+/);
+  if (!metodo || !ruta.startsWith("/")) throw new Error("Falta el método o la ruta (empieza con /)");
+  return { metodo: metodo.toUpperCase(), ruta, sobran };
+}
+
 async function conectar() {
   const puerto = await hasta("el puerto del navegador", () =>
     readFileSync(join(perfil, "DevToolsActivePort"), "utf8").split("\n")[0],
@@ -109,6 +132,11 @@ async function conectar() {
       pendientes.delete(m.id);
       if (m.error) p.mal(new Error(m.error.message));
       else p.ok(m.result);
+    } else if (m.method === "Fetch.requestPaused") {
+      alPausar(m.params);
+    } else if (m.method === "Page.frameNavigated" && !m.params.frame.parentId) {
+      // La página que pidió lo retenido ya no existe: soltarlo no le llegaría a nadie.
+      for (const retencion of retenciones.values()) retencion.retenidas.length = 0;
     } else if (m.method === "Runtime.exceptionThrown") {
       errores.push(m.params.exceptionDetails.exception?.description ?? "excepción");
     } else if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") {
@@ -202,6 +230,35 @@ const comandos = {
   async errors() {
     if (errores.length) throw new Error(`Errores en la página:\n${errores.join("\n")}`);
     console.log("sin errores de consola");
+  },
+  async retener(resto) {
+    const { metodo, ruta, sobran } = leerRetencion(resto);
+    if (sobran.length) throw new Error(`Sobra: ${sobran.join(" ")}`);
+    const patron = new RegExp(
+      `^${ruta
+        .split("*")
+        .map((parte) => parte.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+        .join("[^/]+")}$`,
+    );
+    // En la etapa de respuesta el servidor ya procesó la petición. Activarlo otra vez no estorba.
+    await cdp("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Response" }] });
+    retenciones.set(`${metodo} ${ruta}`, { metodo, patron, retenidas: [] });
+  },
+  async soltar(resto) {
+    const { metodo, ruta, sobran } = leerRetencion(resto);
+    const [modo, ...mas] = sobran;
+    if (mas.length || (modo && modo !== "perdida")) throw new Error(`Sobra: ${sobran.join(" ")}`);
+    const clave = `${metodo} ${ruta}`;
+    const retencion = retenciones.get(clave);
+    if (!retencion) throw new Error(`No se está reteniendo ${clave}`);
+    const { retenidas } = retencion;
+    await hasta(`una respuesta retenida de ${clave}`, () => retenidas.length > 0);
+    retenciones.delete(clave);
+    for (const requestId of retenidas) {
+      if (modo) await cdp("Fetch.fulfillRequest", { requestId, responseCode: 502 });
+      else await cdp("Fetch.continueRequest", { requestId });
+    }
+    console.log(`${modo ? "perdidas" : "entregadas"}: ${retenidas.length}`);
   },
 };
 

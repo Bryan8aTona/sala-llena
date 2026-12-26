@@ -49,6 +49,23 @@ El driver imprime la ruta de cada captura (por defecto, `sala-llena-shots/` en l
 | `noscroll` | Falla si hay desplazamiento horizontal (RNF-4) |
 | `ss <nombre>` | Guarda una captura |
 | `errors` | Falla si hubo excepciones o `console.error` |
+| `retener <método> <ruta>` | Retiene desde ahora las respuestas de ese método y ruta (sin la consulta `?…`; `*` vale por un segmento) |
+| `soltar <método> <ruta>` | Espera hasta 15 s una respuesta retenida (falla si no llega), la entrega y deja de retener |
+| `soltar <método> <ruta> perdida` | Igual, pero la pantalla recibe un 502 aunque el servidor ya procesó la petición |
+
+### A medio guardado
+
+`retener` va antes del clic que envía, con la misma ruta en `soltar`:
+
+```
+retener PUT /api/admin/datos-cobro/
+click button[type=submit]
+ss guardando
+soltar PUT /api/admin/datos-cobro/
+errors
+```
+
+`nav` carga la página de nuevo: lo retenido hasta ahí se descarta y `soltar` falla si no llega otra respuesta. Para cambiar de pantalla sin perderlo, haz clic en un enlace de la app. El 502 de `perdida` no cuenta para `errors`: comprueba lo que muestra la pantalla.
 
 ## Sin interfaz
 
@@ -68,6 +85,8 @@ docker compose stop
 `stop` conserva los datos locales. No uses `down -v`: borra la base y es decisión del dueño.
 
 ## Trampas
+
+- Iniciar sesión tiene límite: **5 por minuto y 20 por hora por IP**, y los inicios correctos también cuentan. Inicia sesión una vez por guion. Si aparece el 429, `docker compose restart web` reinicia el contador (está en memoria).
 
 - El driver se colgó una vez en `nav /` justo después de `up`; no se pudo reproducir. Ahora cada llamada al navegador vence a los 30 s y el error nombra la llamada: vuelve a correr el comando. Si se repite, anota cuál fue.
 
