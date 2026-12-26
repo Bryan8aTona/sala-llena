@@ -54,7 +54,7 @@ export function useGuardar<TDatos, TVariables, TError extends ErrorApi = ErrorAp
       relacionadas.map((queryKey) => consultas.invalidateQueries({ queryKey, exact: true })),
     );
 
-  const guardado = useMutation<TDatos, TError, TVariables, AlEnviar>({
+  const guardado = useMutation<TDatos, TError | ErrorApi, TVariables, AlEnviar>({
     mutationKey: claveGuardar(clave, cuentaActual(consultas)),
     // No se descarta: un fallo se avisa aunque la persona tarde en volver.
     gcTime: Number.POSITIVE_INFINITY,
