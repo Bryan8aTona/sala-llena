@@ -9,10 +9,14 @@ import {
 } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import type { ErrorApi } from "./errores";
-import { CLAVE_GUARDADOS, type Cuenta, claveSesion, conRed } from "./sesion";
-
-/** `avisado`: su fallo ya se le mostró a la persona. */
-type AlEnviar = { usuario?: string; avisado: boolean };
+import {
+  type AlEnviar,
+  CLAVE_GUARDADOS,
+  type Cuenta,
+  claveSesion,
+  conRed,
+  olvidarGuardado,
+} from "./sesion";
 
 const cuentaActual = (consultas: QueryClient) =>
   consultas.getQueryData<Cuenta | null>(claveSesion)?.usuario;
@@ -87,27 +91,25 @@ export function useGuardar<TDatos, TVariables, TError extends ErrorApi = ErrorAp
       void invalidar();
     },
     onSettled: (_datos, error, _enviados, alEnviar) => {
-      // Terminó con la sesión ya cambiada: lo enviado y lo respondido no se queda en memoria
-      // (RNF-2). Con un 401 la sesión caducó, y se conserva para avisar a la misma persona.
-      if (cuentaActual(consultas) === alEnviar?.usuario || error?.status === 401) {
+      // Terminó con la sesión ya cambiada o caducada: lo enviado no se queda en memoria (RNF-2).
+      if (cuentaActual(consultas) === alEnviar?.usuario) {
         return;
       }
-      const guardados = consultas.getMutationCache();
-      const propio = guardados.getAll().find((uno) => uno.state.context === alEnviar);
+      const todos = consultas.getMutationCache().getAll();
+      const propio = todos.find((uno) => uno.state.context === alEnviar);
       if (propio) {
-        guardados.remove(propio);
+        olvidarGuardado(consultas, propio, error !== null);
       }
     },
   });
 
-  const { isError, context, error } = guardado;
-  // Un fallo que ya se ve en esta pantalla no se vuelve a avisar al regresar. Un 401 no se llega a
-  // leer: manda a entrar.
+  const { isError, context } = guardado;
+  // Un fallo que ya se ve en esta pantalla no se vuelve a avisar al regresar.
   useEffect(() => {
-    if (isError && context && error?.status !== 401) {
+    if (isError && context) {
       context.avisado = true;
     }
-  }, [isError, context, error]);
+  }, [isError, context]);
 
   return guardado;
 }

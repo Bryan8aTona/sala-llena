@@ -646,24 +646,75 @@ test.each([
   expect(JSON.stringify(enMemoria)).not.toContain(CLABE);
 });
 
-test("si la sesión caducó al guardar, al volver a entrar lo avisa", async () => {
-  servidorFalso({
-    ...SESION,
-    [`GET ${RUTA}`]: LEIDOS,
-    [`PUT ${RUTA}`]: { status: 401, cuerpo: { detail: "Tu sesión terminó." } },
-    "POST /api/admin/sesion/": { status: 200, cuerpo: ANA },
-  });
-  conectarExpiracion(abrir());
-  await screen.findByLabelText("Banco");
-  fireEvent.click(guardar());
-  await screen.findByLabelText("Usuario");
-
-  await entrar("ana");
-
-  expect((await screen.findByRole("alert")).textContent).toBe(
-    "No pudimos confirmar tus últimos cambios. Revisa los datos antes de guardar.",
+// Lo enviado y lo respondido en cada guardado, con la CLABE dentro.
+const enMemoria = (consultas: QueryClient) =>
+  JSON.stringify(
+    consultas
+      .getMutationCache()
+      .getAll()
+      .map((m) => [m.state.variables, m.state.data]),
   );
+const SIN_CONFIRMAR =
+  "No pudimos confirmar tus últimos cambios. Revisa los datos antes de guardar.";
+const CADUCADA = { status: 401, cuerpo: { detail: "Tu sesión terminó." } };
+const ENTRAR_ANA = { "POST /api/admin/sesion/": { status: 200, cuerpo: ANA } };
+
+test("si la sesión caducó al guardar, no queda lo enviado y al volver a entrar lo avisa", async () => {
+  servidorFalso({ ...SESION, ...ENTRAR_ANA, [`GET ${RUTA}`]: LEIDOS, [`PUT ${RUTA}`]: CADUCADA });
+  const consultas = abrir();
+  conectarExpiracion(consultas);
+  await screen.findByLabelText("Banco");
+  const soltar = retener("PUT");
+  await guardarSinEsperar();
+  const [enviado] = consultas.getMutationCache().getAll();
+
+  soltar();
+  await screen.findByLabelText("Usuario");
+  await waitFor(() => expect(consultas.isMutating()).toBe(0));
+
+  // No basta con vaciar sus campos: se descarta entero.
+  expect(consultas.getMutationCache().getAll()).not.toContain(enviado);
+  expect(enMemoria(consultas)).not.toContain(CLABE);
+  await entrar("ana");
+  expect((await screen.findByRole("alert")).textContent).toBe(SIN_CONFIRMAR);
 });
+
+test.each([
+  ["ya guardado", 200, false],
+  ["que falló sin verse", 500, true],
+])(
+  "si otra petición halla la sesión caducada, borra lo enviado de un guardado %s",
+  async (_caso, status, avisa) => {
+    let caducada = false;
+    servidorFalso({
+      ...SESION,
+      ...ENTRAR_ANA,
+      "GET /api/admin/eventos/": () => (caducada ? CADUCADA : { status: 200, cuerpo: [] }),
+      [`GET ${RUTA}`]: LEIDOS,
+      [`PUT ${RUTA}`]: { status, cuerpo: GUARDADOS },
+    });
+    const consultas = abrir();
+    conectarExpiracion(consultas);
+    await screen.findByLabelText("Banco");
+    const soltar = retener("PUT");
+    await guardarSinEsperar();
+    fireEvent.click(screen.getByRole("link", { name: "Sala llena" }));
+    soltar();
+    await waitFor(() => expect(consultas.isMutating()).toBe(0));
+
+    caducada = true;
+    fireEvent.click(await screen.findByRole("link", { name: "Crear evento" }));
+    fireEvent.click(screen.getByRole("link", { name: "Sala llena" }));
+    await screen.findByLabelText("Usuario");
+
+    expect(enMemoria(consultas)).not.toContain(CLABE);
+    caducada = false;
+    await entrar("ana");
+    fireEvent.click(screen.getByRole("link", { name: "Datos de cobro" }));
+    await screen.findByLabelText("Banco");
+    expect(screen.queryByRole("alert")?.textContent).toBe(avisa ? SIN_CONFIRMAR : undefined);
+  },
+);
 
 async function entrar(usuario: string) {
   fireEvent.change(screen.getByLabelText("Usuario"), { target: { value: usuario } });
