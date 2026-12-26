@@ -45,7 +45,7 @@ Fuente: `docs/brief.md`. Las horas se guardan en UTC y se muestran en hora de la
 
 ### RN-7: Gastos
 - **Regla:** Cada evento tiene una lista de gastos (concepto y monto), por ejemplo la renta. El total de gastos es la suma de los gastos vigentes.
-- **Casos borde:** el monto debe ser mayor que cero; editar o anular un gasto queda en el historial y el gasto anulado deja de sumar.
+- **Casos borde:** el concepto es obligatorio (hasta 120 caracteres) y el monto debe ser mayor que cero, con dos decimales como máximo; los gastos se registran en cualquier estado del evento; repetir el envío del mismo registro no crea otro gasto; editar o anular un gasto queda en el historial y el gasto anulado deja de sumar; un gasto anulado no se edita, y anularlo de nuevo no cambia nada.
 
 ### Lugares
 
