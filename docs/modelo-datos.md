@@ -72,7 +72,7 @@ Los apartados en línea están abiertos solo si `estado = publicado` y ahora < `
 - Dominio (RN-11): no se desactiva, ni cambia de etiqueta o celda, un lugar ocupado; el cupo no baja de los ocupados.
 - Cupo (RN-10): subirlo crea los números libres más bajos; bajarlo desactiva los libres de número más alto.
 - Al configurar, los lugares que cambian de etiqueta o celda se desactivan y se reactivan ya actualizados, en una sola transacción: los índices únicos parciales no admiten verificación diferida y así dos lugares pueden intercambiarse. Quitar o cambiar de modalidad desactiva, nunca borra.
-- La ocupación sale de `datos/ocupacion.py` (`ocupacion_de`); hasta #19 responde «nada ocupado y sin apartados».
+- La ocupación sale de `datos/ocupacion.py` (`ocupacion_de`): las asignaciones que ocupan según el estado efectivo, y si el evento tiene algún apartado en cualquier estado (RN-8).
 
 ### Apartado
 Una sola entidad para los apartados en línea y las ventas manuales ([ADR 0006](decisiones/0006-apartados-y-ventas-en-una-entidad.md)).
@@ -84,7 +84,7 @@ Una sola entidad para los apartados en línea y las ventas manuales ([ADR 0006](
 | `referencia` | texto de 6, única | En todos los tipos. Ver «Referencia» (RN-19) |
 | `token_privado` | texto, único, nulo | ≥ 128 bits (`secrets.token_urlsafe(32)`). Solo en `transferencia` (RN-19, RNF-6) |
 | `nombre` | texto ≤ 120 | Obligatorio (RN-13, RN-26) |
-| `nombre_normalizado` | texto ≤ 120 | `dominio.normalizar_texto(nombre)` (RN-29) |
+| `nombre_normalizado` | texto ≤ 360 | `dominio.normalizar_texto(nombre)` (RN-29). Más ancha que `nombre`: `casefold` y la descomposición pueden alargar |
 | `telefono` | texto de 10, nulo | Normalizado (RN-16). Obligatorio en `transferencia`, opcional en ventas |
 | `nota` | texto ≤ 500 | Opcional (RN-13) |
 | `estado` | `pendiente` · `avisado` · `pagado` · `vencido` · `cancelado` | Transiciones del glosario de requerimientos (Dominio) |
@@ -94,9 +94,12 @@ Una sola entidad para los apartados en línea y las ventas manuales ([ADR 0006](
 | `pagado_en` | fecha y hora, nulo | Al confirmar el pago o registrar la venta |
 | `cancelado_por` | `organizadora` · `comprador`, nulo | Necesario para RN-18 |
 | `datos_cobro` | JSON | Copia de DatosCobro al crear (RN-3); vacío en ventas manuales |
+| `clave_intento` | UUID, nulo | La manda quien registra una venta manual: repetir el envío no crea otra (RN-26). Nulo en los apartados en línea |
 
 Restricciones:
 
+- CHECK: `tipo`, `estado` y `cancelado_por` en sus valores; `nombre` no vacío; `telefono` nulo o `^[0-9]{10}$`.
+- Únicos: `referencia` (en toda la base), `token_privado` y (`evento`, `clave_intento`).
 - CHECK: `token_privado` no nulo ⇔ `tipo = transferencia`.
 - CHECK: `telefono` no nulo si `tipo = transferencia`.
 - CHECK: `vence_en` no nulo si `estado` ∈ {`pendiente`, `avisado`}.
@@ -125,6 +128,7 @@ Un lugar dentro de un apartado.
 | `llegada_en` | fecha y hora, nulo | Llegada registrada (RN-28); deshacer la pone en nulo y queda en el historial |
 
 - **Único parcial (`lugar`) si `activa`** (RN-14, [ADR 0004](decisiones/0004-concurrencia-con-bloqueo-por-evento.md)).
+- CHECK: `precio` ≥ 0.
 - Vencer o cancelar pone `activa = false`; reactivar o confirmar un vencido (RN-23, RN-25) la vuelve `true` si el lugar sigue libre.
 - Dominio (RN-28): solo se registra la llegada en asignaciones activas de apartados `pagado`.
 
@@ -151,6 +155,8 @@ Tabla de solo agregar ([ADR 0009](decisiones/0009-historial-de-solo-agregar.md))
 | `ocurrido_en` | fecha y hora | En un vencimiento, la hora de `vence_en`, no la de la materialización |
 
 - Índice (`evento`, `ocurrido_en`).
+- CHECK: `entidad` y `actor` en sus valores.
+- `datos` no lleva nombres ni teléfonos: el historial no se edita. En una venta guarda `tipo`, `total` (texto) y las etiquetas de sus `lugares` o la `cantidad`; en un vencimiento, `estado_anterior`.
 - La aplicación solo inserta; no hay ruta ni caso de uso que lo edite o borre (RN-31).
 
 ## Valores generados
@@ -192,7 +198,7 @@ erDiagram
 
 ## Migraciones
 
-- Migraciones de Django en `backend/sala_llena/datos/migrations/`, una por cambio de esquema, revisadas en el mismo PR que el código.
+- Migraciones de Django en `backend/sala_llena/migrations/`, una por cambio de esquema, revisadas en el mismo PR que el código.
 - Una migración ya fusionada en `main` no se edita; se corrige con otra nueva.
 - Las restricciones CHECK e índices parciales se declaran en `Meta.constraints` para que vivan en las migraciones.
 - Migrar producción lo hace solo el dueño del repositorio, a mano y tras un respaldo ([ADR 0010](decisiones/0010-hosting-render-y-neon.md)).
