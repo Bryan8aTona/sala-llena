@@ -488,6 +488,147 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: ''
+  /api/admin/eventos/{id}/ventas/:
+    get:
+      operationId: eventos_ventas_list
+      summary: Listar las ventas vigentes de un evento
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - eventos
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Venta'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+    post:
+      operationId: eventos_ventas_create
+      summary: Registrar una venta de efectivo o cortesía
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - eventos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrarVenta'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Venta'
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Venta'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorVenta'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConflictoVenta'
+          description: ''
+  /api/admin/eventos/{id}/ventas/{venta_id}/anular/:
+    post:
+      operationId: eventos_ventas_anular_create
+      summary: Anular una venta
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: venta_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - eventos
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Venta'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
   /api/admin/sesion/:
     get:
       operationId: sesion_retrieve
@@ -592,6 +733,19 @@ components:
           type: integer
       required:
       - modalidad
+    ConflictoVenta:
+      type: object
+      description: '409: `lugares` son los `id` ocupados; va vacía cuando no aplica.'
+      properties:
+        detail:
+          type: string
+        lugares:
+          type: array
+          items:
+            type: integer
+      required:
+      - detail
+      - lugares
     CrearEvento:
       type: object
       description: '`nombre` y `precio_base` son obligatorios; el resto, opcional.'
@@ -794,16 +948,36 @@ components:
           type: array
           items:
             type: string
-    EstadoEnum:
-      enum:
-      - borrador
-      - publicado
-      - pausado
-      type: string
-      description: |-
-        * `borrador` - borrador
-        * `publicado` - publicado
-        * `pausado` - pausado
+    ErrorVenta:
+      type: object
+      description: '400: una lista de mensajes por cada campo con error.'
+      properties:
+        clave:
+          type: array
+          items:
+            type: string
+        tipo:
+          type: array
+          items:
+            type: string
+        nombre:
+          type: array
+          items:
+            type: string
+        telefono:
+          type: array
+          items:
+            type: string
+        lugares:
+          type: array
+          items:
+            type: string
+        cantidad:
+          type: array
+          items:
+            type: string
+        detail:
+          type: string
     Evento:
       type: object
       description: |-
@@ -826,7 +1000,7 @@ components:
           readOnly: true
         estado:
           allOf:
-          - $ref: '#/components/schemas/EstadoEnum'
+          - $ref: '#/components/schemas/EventoEstadoEnum'
           readOnly: true
         modalidad:
           readOnly: true
@@ -884,6 +1058,16 @@ components:
       - prorroga_horas
       - slug_publico
       - vigencia_horas
+    EventoEstadoEnum:
+      enum:
+      - borrador
+      - publicado
+      - pausado
+      type: string
+      description: |-
+        * `borrador` - borrador
+        * `publicado` - publicado
+        * `pausado` - pausado
     GuardarDatosCobro:
       type: object
       description: Los cuatro campos; `instrucciones` es opcional (si falta, queda
@@ -966,6 +1150,21 @@ components:
       - columna
       - etiqueta
       - fila
+    LugarVendido:
+      type: object
+      properties:
+        id:
+          type: integer
+        etiqueta:
+          type: string
+        precio:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+      required:
+      - etiqueta
+      - id
+      - precio
     Lugares:
       type: object
       properties:
@@ -1041,6 +1240,91 @@ components:
           type: string
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+    RegistrarVenta:
+      type: object
+      description: 'Numerada: `lugares`. General: `cantidad`. Lo de la otra modalidad
+        se ignora.'
+      properties:
+        clave:
+          type: string
+          format: uuid
+          description: 'Un UUID por intento: repetirlo no crea otra venta.'
+        tipo:
+          $ref: '#/components/schemas/TipoEnum'
+        nombre:
+          type: string
+          maxLength: 120
+        telefono:
+          type: string
+          nullable: true
+        lugares:
+          type: array
+          items:
+            type: integer
+          nullable: true
+        cantidad:
+          type: integer
+          nullable: true
+      required:
+      - clave
+      - nombre
+      - tipo
+    TipoEnum:
+      enum:
+      - efectivo
+      - cortesia
+      type: string
+      description: |-
+        * `efectivo` - efectivo
+        * `cortesia` - cortesia
+    Venta:
+      type: object
+      properties:
+        id:
+          type: integer
+        tipo:
+          $ref: '#/components/schemas/TipoEnum'
+        estado:
+          $ref: '#/components/schemas/VentaEstadoEnum'
+        referencia:
+          type: string
+        nombre:
+          type: string
+        telefono:
+          type: string
+          nullable: true
+        cantidad:
+          type: integer
+        lugares:
+          type: array
+          items:
+            $ref: '#/components/schemas/LugarVendido'
+        total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        creado_en:
+          type: string
+          format: date-time
+      required:
+      - cantidad
+      - creado_en
+      - estado
+      - id
+      - lugares
+      - nombre
+      - referencia
+      - telefono
+      - tipo
+      - total
+    VentaEstadoEnum:
+      enum:
+      - pagado
+      - cancelado
+      type: string
+      description: |-
+        * `pagado` - pagado
+        * `cancelado` - cancelado
   securitySchemes:
     cookieAuth:
       type: apiKey

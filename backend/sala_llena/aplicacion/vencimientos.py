@@ -26,9 +26,10 @@ def vencer_pendientes(evento: Evento, ahora: datetime) -> None:
     ids = [apartado_id for apartado_id, _, _ in vencidos]
     Apartado.objects.filter(pk__in=ids).update(estado=EstadoApartado.VENCIDO.value)
     Asignacion.objects.filter(apartado_id__in=ids, activa=True).update(activa=False)
-    registrar_en_historial(
-        evento,
-        (
+    cambios = []
+    for apartado_id, estado, vence_en in vencidos:
+        assert vence_en is not None  # `por_vencer` filtra por `vence_en`
+        cambios.append(
             Cambio(
                 Entidad.APARTADO,
                 apartado_id,
@@ -37,6 +38,5 @@ def vencer_pendientes(evento: Evento, ahora: datetime) -> None:
                 vence_en,
                 {"estado_anterior": estado},
             )
-            for apartado_id, estado, vence_en in vencidos
-        ),
-    )
+        )
+    registrar_en_historial(evento, cambios)
