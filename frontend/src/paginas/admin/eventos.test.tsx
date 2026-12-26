@@ -1,9 +1,10 @@
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useNavigate } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../../App";
 import { alExpirarSesion } from "../../api/cliente";
+import { conectarExpiracion } from "../../api/sesion";
 import { ponerCookieCsrf, retener, servidorFalso } from "../../pruebas/servidor";
 
 // Spec 0006: pantallas de eventos (RN-4, RN-5, RNF-4, RNF-5, RNF-9, RNF-10).
@@ -46,6 +47,14 @@ afterEach(() => {
   onlineManager.setOnline(true);
 });
 
+/** El botón «Atrás» del navegador. */
+let irAtras = () => {};
+function Historial() {
+  const navegar = useNavigate();
+  irAtras = () => navegar(-1);
+  return null;
+}
+
 function abrir(ruta: string) {
   ponerCookieCsrf("token");
   const consultas = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -53,6 +62,7 @@ function abrir(ruta: string) {
     <QueryClientProvider client={consultas}>
       <MemoryRouter initialEntries={[ruta]}>
         <App />
+        <Historial />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -1250,4 +1260,61 @@ test("con un duplicado en curso, «Crear evento» muestra su formulario y no lo 
   await terminado(consultas);
 
   expect(screen.getByRole("heading", { name: "Crear evento" })).toBeDefined();
+});
+
+test("el aviso del duplicado no vuelve con «Atrás»", async () => {
+  paraDuplicar();
+  abrir("/admin");
+  await listaCargada();
+  tocar("Duplicar Función privada");
+  await screen.findByText(AVISO_DUPLICADO);
+  irAlInicio();
+  await listaCargada();
+
+  act(() => irAtras());
+
+  await screen.findByRole("heading", { name: "Función privada" });
+  expect(screen.queryByText(AVISO_DUPLICADO)).toBeNull();
+});
+
+test("un fallo sin ver no se da por avisado mientras la lista carga", async () => {
+  paraDuplicar({ status: 502, cuerpo: "boom" });
+  const { consultas, soltar } = await abrirListaYRetener();
+  fireEvent.click(screen.getByRole("link", { name: "Crear evento" }));
+  await screen.findByRole("heading", { name: "Crear evento" });
+  soltar();
+  await terminado(consultas);
+  // Como si la lista ya hubiera salido de la memoria.
+  consultas.removeQueries({ queryKey: ["eventos"], exact: true });
+  const soltarLista = retener("GET", LISTA);
+
+  irAlInicio();
+  await screen.findByText("Cargando…");
+  fireEvent.click(screen.getByRole("link", { name: "Crear evento" }));
+  await screen.findByRole("heading", { name: "Crear evento" });
+  irAlInicio();
+  soltarLista();
+
+  expect((await screen.findByRole("alert")).textContent).toBe(BUSCA_EL_BORRADOR);
+});
+
+test("si la sesión caducó mientras duplicaba, al volver a entrar pide revisar", async () => {
+  servidorFalso({
+    ...SESION,
+    ...COBRO,
+    [`GET ${LISTA}`]: { status: 200, cuerpo: DOS_EVENTOS },
+    [`POST ${DUPLICAR}`]: { status: 401, cuerpo: { detail: "Tu sesión caducó." } },
+    "POST /api/admin/sesion/": { status: 200, cuerpo: { usuario: "ana", nombre: "Ana" } },
+  });
+  const consultas = abrir("/admin");
+  conectarExpiracion(consultas);
+  await listaCargada();
+
+  tocar("Duplicar Función privada");
+  fireEvent.change(await screen.findByLabelText("Usuario"), { target: { value: "ana" } });
+  poner("Contraseña", "x");
+  tocar("Entrar");
+  await listaCargada();
+
+  expect((await screen.findByRole("alert")).textContent).toBe(BUSCA_EL_BORRADOR);
 });

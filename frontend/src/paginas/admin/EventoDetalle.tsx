@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import {
   type AccionEvento,
   claveEvento,
@@ -57,8 +57,16 @@ function Contenido({ evento, avisar }: { evento: Evento; avisar?: () => void }) 
   const [aviso, setAviso] = useState<string | null>(null);
   const [sinConfirmar, setSinConfirmar] = useState(useAviso(avisar));
   // Lo dice «Duplicar» al navegar; con fecha ya puesta no hace falta.
-  const llegada = useLocation().state as { duplicado?: boolean } | null;
+  const ubicacion = useLocation();
+  const navegar = useNavigate();
+  const llegada = ubicacion.state as { duplicado?: boolean } | null;
   const [reciente, setReciente] = useState(llegada?.duplicado === true && !evento.inicio);
+  // Se consume al llegar: si no, «Atrás» o recargar traerían el aviso de nuevo.
+  useEffect(() => {
+    if (llegada?.duplicado) {
+      navegar(ubicacion.pathname, { replace: true, state: null });
+    }
+  }, [llegada, ubicacion.pathname, navegar]);
 
   function ejecutar(nombre: AccionEvento) {
     setReciente(false);

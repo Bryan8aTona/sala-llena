@@ -87,7 +87,7 @@ El número de consultas es fijo, sin importar cuántos lugares o gastos haya.
 
 **Detalle (`EventoDetalle.tsx`)**
 - Al llegar desde «Duplicar» (estado de navegación) y sin fecha de inicio, muestra arriba «Este es tu evento duplicado. Ponle fecha de inicio y revisa sus datos antes de publicarlo.». Hace falta porque el nombre es idéntico al del original.
-- El aviso recibe el foco al abrir: queda a la vista aunque la lista estuviera desplazada, y los lectores de pantalla lo leen. Desaparece con el primer cambio o acción, como los demás avisos.
+- El aviso recibe el foco al abrir: queda a la vista aunque la lista estuviera desplazada, y los lectores de pantalla lo leen. Desaparece con el primer cambio o acción, como los demás avisos, y no vuelve con «Atrás» ni al recargar.
 
 ### Archivos e interfaces
 - `backend/sala_llena/aplicacion/duplicar.py` (nuevo): `duplicar_evento`.
