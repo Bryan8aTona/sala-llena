@@ -31,6 +31,7 @@ from sala_llena.aplicacion.ventas import (
     PedidoVenta,
     Venta,
     VentaNoEncontrada,
+    VentaYaRegistrada,
     anular_venta,
     listar_ventas,
     registrar_venta,
@@ -401,16 +402,17 @@ def test_la_misma_clave_con_otros_datos_no_crea_nada(  # RN-26
 ) -> None:
     evento = evento_general(cuenta_a)
     datos: dict[str, Any] = {"clave": uuid.uuid4(), "telefono": "5512345678", "cantidad": 1}
-    vender(cuenta_a, evento, **datos)
+    original = vender(cuenta_a, evento, **datos)
     antes = guardado()
 
-    with pytest.raises(VentaEnConflicto) as excinfo:
+    with pytest.raises(VentaYaRegistrada) as excinfo:
         registrar_venta(cuenta_a, evento.pk, pedido(**{**datos, **cambio}), AHORA)
 
     assert excinfo.value.mensaje == (
         "Esta venta ya se registró con otros datos. Revisa la lista de ventas."
     )
     assert excinfo.value.lugares == []
+    assert excinfo.value.venta == original
     assert guardado() == antes
 
 
@@ -452,6 +454,21 @@ def test_repetir_la_clave_de_una_anulada_no_la_revive(cuenta_a: Cuenta) -> None:
     repetida, creada = registrar_venta(cuenta_a, evento.pk, pedido(clave=clave, cantidad=1), AHORA)
 
     assert (repetida.id, repetida.estado, creada) == (venta.id, "cancelado", False)
+    assert listar_ventas(cuenta_a, evento.pk) == []
+
+
+def test_la_clave_de_una_anulada_con_otros_datos_la_devuelve_anulada(  # RN-26
+    cuenta_a: Cuenta,
+) -> None:
+    evento = evento_general(cuenta_a)
+    clave = uuid.uuid4()
+    original = vender(cuenta_a, evento, clave=clave, cantidad=1)
+    anular_venta(cuenta_a, evento.pk, original.id, AHORA)
+
+    with pytest.raises(VentaYaRegistrada) as excinfo:
+        registrar_venta(cuenta_a, evento.pk, pedido(clave=clave, cantidad=2), AHORA)
+
+    assert (excinfo.value.venta.id, excinfo.value.venta.estado) == (original.id, "cancelado")
     assert listar_ventas(cuenta_a, evento.pk) == []
 
 

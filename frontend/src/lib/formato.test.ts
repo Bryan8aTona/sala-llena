@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { aFechaLocal, formatearFecha, formatearMonto } from "./formato";
+import {
+  aFechaLocal,
+  entero,
+  formatearFecha,
+  formatearMonto,
+  formatearReferencia,
+} from "./formato";
 
 describe("formatearMonto (RNF-8)", () => {
   test.each([
@@ -77,4 +83,14 @@ describe("aFechaLocal (RNF-9)", () => {
     expect(() => aFechaLocal("2026-07-14T20:30")).toThrow();
     expect(() => aFechaLocal("no es fecha")).toThrow();
   });
+});
+
+test("RN-19: la referencia se muestra con guion", () => {
+  expect(formatearReferencia("K7Q4RT")).toBe("K7Q-4RT");
+});
+
+test("entero convierte solo enteros; lo demás se manda tal cual", () => {
+  expect(entero(" 12 ")).toBe(12);
+  expect(entero("2.5")).toBe("2.5");
+  expect(entero("")).toBe("");
 });

@@ -93,7 +93,7 @@ const Posicion = memo(function Posicion(p: PropsPosicion) {
       className={clases.filter(Boolean).join(" ")}
       aria-label={nombre.join(", ")}
       aria-pressed={p.elegida}
-      disabled={p.ocupado && !p.edicion}
+      disabled={p.ocupado && !p.edicion && !p.elegida}
       onClick={() => p.onElegir(p.fila, p.columna)}
     >
       {(p.elegida || p.ocupado || p.error) && (

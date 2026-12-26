@@ -24,6 +24,7 @@ from sala_llena.aplicacion.ventas import (
     MENSAJE_NOMBRE,
     PedidoVenta,
     VentaNoEncontrada,
+    VentaYaRegistrada,
     anular_venta,
     listar_ventas,
     registrar_venta,
@@ -151,10 +152,12 @@ class ErrorVentaSerializer(serializers.Serializer[Any]):
 
 
 class ConflictoVentaSerializer(serializers.Serializer[Any]):
-    """409: `lugares` son los `id` ocupados; va vacía cuando no aplica."""
+    """409: `lugares` son los `id` ocupados (vacía cuando no aplica). `venta` es la que ya se
+    registró con esa clave y otros datos; nula en los demás casos."""
 
     detail = serializers.CharField()
     lugares = serializers.ListField(child=serializers.IntegerField())
+    venta = VentaSerializer(allow_null=True)
 
 
 class VistaVentas(APIView):
@@ -202,8 +205,13 @@ class VistaVentas(APIView):
             raise ValidationError(error.errores) from error
         except VentaEnConflicto as error:
             # Sin pasar por el manejador de errores, que volvería texto los `id`.
+            previa = error.venta if isinstance(error, VentaYaRegistrada) else None
             return Response(
-                {"detail": error.mensaje, "lugares": error.lugares},
+                {
+                    "detail": error.mensaje,
+                    "lugares": error.lugares,
+                    "venta": None if previa is None else VentaSerializer(previa).data,
+                },
                 status=status.HTTP_409_CONFLICT,
             )
         codigo = status.HTTP_201_CREATED if creada else status.HTTP_200_OK

@@ -1,0 +1,491 @@
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { Link, useParams } from "react-router";
+import { type Evento, useEvento } from "../../api/eventos";
+import { useAviso, useGuardadoPrevio } from "../../api/guardado";
+import { type Lugares, useLugares } from "../../api/lugares";
+import {
+  claveAnular,
+  claveVentas,
+  type RegistrarVenta,
+  useAnularVenta,
+  useRefrescarVentas,
+  useRegistrarVenta,
+  useVentas,
+  type Venta,
+} from "../../api/ventas";
+import { Confirmacion } from "../../componentes/Confirmacion";
+import { type CeldaVista, Cuadricula } from "../../componentes/Cuadricula";
+import { clave } from "../../lib/cuadricula";
+import { entero, formatearFecha, formatearMonto, formatearReferencia } from "../../lib/formato";
+import { NoEncontrada } from "./MarcoAdmin";
+import estilos from "./Ventas.module.css";
+
+export function Ventas() {
+  const id = Number(useParams().id);
+  if (!Number.isInteger(id)) {
+    return <NoEncontrada />;
+  }
+  // Con `key`, nada de un evento pasa a otro.
+  return <Carga key={id} id={id} />;
+}
+
+function Carga({ id }: { id: number }) {
+  const evento = useEvento(id);
+  const lugares = useLugares(id);
+  const ventas = useVentas(id);
+  const alVender = useGuardadoPrevio(claveVentas(id));
+  const alAnular = useGuardadoPrevio(claveAnular(id));
+
+  // La lista y la cuadrícula saldrían sin lo que se está guardando.
+  if (alVender.estado === "pending") {
+    return <p role="status">Guardando la venta…</p>;
+  }
+  if (alAnular.estado === "pending") {
+    return <p role="status">Anulando la venta…</p>;
+  }
+  if (evento.isPending || lugares.isPending || ventas.isPending) {
+    return <p role="status">Cargando…</p>;
+  }
+  if (evento.data === null || lugares.data === null || ventas.data === null) {
+    return <NoEncontrada />;
+  }
+  if (evento.data === undefined || lugares.data === undefined || ventas.data === undefined) {
+    const error = evento.error ?? lugares.error ?? ventas.error;
+    return <p role="alert">{error?.message}</p>;
+  }
+  return (
+    <Contenido
+      evento={evento.data}
+      lugares={lugares.data}
+      ventas={ventas.data}
+      avisarVenta={alVender.avisar}
+      avisarAnulacion={alAnular.avisar}
+    />
+  );
+}
+
+const cuantos = (n: number) => `${n.toLocaleString("es-MX")} ${n === 1 ? "lugar" : "lugares"}`;
+
+const detalleDe = (venta: Venta) =>
+  venta.lugares.length > 0
+    ? venta.lugares.map((x) => x.etiqueta).join(", ")
+    : cuantos(venta.cantidad);
+
+const TIPOS = [
+  ["efectivo", "Efectivo"],
+  ["cortesia", "Cortesía"],
+] as const;
+
+type Borrador = {
+  tipo: RegistrarVenta["tipo"];
+  nombre: string;
+  telefono: string;
+  cantidad: string;
+  /** Por `clave(fila, columna)`. */
+  elegidas: ReadonlySet<string>;
+};
+
+const VACIO: Borrador = {
+  tipo: "efectivo",
+  nombre: "",
+  telefono: "",
+  cantidad: "",
+  elegidas: new Set(),
+};
+
+/** Los campos, en el orden en que se ven. */
+const ORDEN = ["lugares", "cantidad", "tipo", "nombre", "telefono"] as const;
+
+type PropsContenido = {
+  evento: Evento;
+  lugares: Lugares;
+  ventas: Venta[];
+  avisarVenta?: () => void;
+  avisarAnulacion?: () => void;
+};
+
+function Contenido({ evento, lugares, ventas, avisarVenta, avisarAnulacion }: PropsContenido) {
+  const registrar = useRegistrarVenta(evento.id);
+  const anular = useAnularVenta(evento.id);
+  const refrescar = useRefrescarVentas(evento.id);
+  const [borrador, setBorrador] = useState(VACIO);
+  // Una por intento (RN-26): reintentar con la misma no vende dos veces. Solo cambia cuando el
+  // servidor responde la venta o cuando la persona decide registrar otra.
+  const [claveIntento, setClaveIntento] = useState(() => crypto.randomUUID());
+  const [errores, setErrores] = useState<Record<string, string>>({});
+  const [marcados, setMarcados] = useState<ReadonlySet<number>>(new Set());
+  /** La venta que el servidor ya tiene con esta clave y otros datos. */
+  const [previa, setPrevia] = useState<Venta | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [porEnfocar, setPorEnfocar] = useState<string | null>(null);
+  const sinVerVenta = useAviso(avisarVenta);
+  const sinVerAnulacion = useAviso(avisarAnulacion);
+  const [sinConfirmar, setSinConfirmar] = useState(sinVerVenta || sinVerAnulacion);
+  const guardando = registrar.isPending || anular.isPending;
+  const numerada = lugares.modalidad === "numerada";
+
+  // Después de pintar: mientras se guarda, el campo está bloqueado y no toma el foco.
+  useEffect(() => {
+    if (porEnfocar && !guardando) {
+      document.getElementById(porEnfocar)?.focus();
+      setPorEnfocar(null);
+    }
+  }, [porEnfocar, guardando]);
+
+  const cambiar = useCallback((cambios: Partial<Borrador>) => {
+    setBorrador((actual) => ({ ...actual, ...cambios }));
+    setAviso(null);
+  }, []);
+
+  const elegir = useCallback((fila: number, columna: number) => {
+    setBorrador((actual) => {
+      const elegidas = new Set(actual.elegidas);
+      const llave = clave(fila, columna);
+      if (!elegidas.delete(llave)) elegidas.add(llave);
+      return { ...actual, elegidas };
+    });
+    setAviso(null);
+  }, []);
+
+  const vista = new Map<string, CeldaVista>();
+  for (const lugar of lugares.lugares) {
+    vista.set(clave(lugar.fila, lugar.columna), {
+      etiqueta: lugar.etiqueta,
+      ocupado: lugar.ocupado,
+      detalle: lugar.precio === null ? undefined : formatearMonto(lugar.precio),
+      error: marcados.has(lugar.id),
+    });
+  }
+  const elegidos = lugares.lugares.filter((x) => borrador.elegidas.has(clave(x.fila, x.columna)));
+
+  function nuevoIntento() {
+    setClaveIntento(crypto.randomUUID());
+    setPrevia(null);
+    setErrores({});
+    setMarcados(new Set());
+    registrar.reset();
+  }
+
+  function enviar(e: FormEvent) {
+    e.preventDefault();
+    if (previa || guardando) return;
+    setErrores({});
+    setMarcados(new Set());
+    setAviso(null);
+    setSinConfirmar(false);
+    anular.reset();
+    const comun = {
+      clave: claveIntento,
+      tipo: borrador.tipo,
+      nombre: borrador.nombre,
+      telefono: borrador.telefono.trim() || null,
+    };
+    const pedido: RegistrarVenta = numerada
+      ? { ...comun, lugares: elegidos.map((x) => x.id) }
+      : { ...comun, cantidad: entero(borrador.cantidad) };
+    registrar.mutate(pedido, {
+      onSuccess: (venta) => {
+        setClaveIntento(crypto.randomUUID());
+        if (venta.estado === "cancelado") {
+          setAviso(
+            "Esta venta ya se había anulado y no se registró de nuevo. Si hace falta, regístrala otra vez.",
+          );
+          return;
+        }
+        setBorrador(VACIO);
+        setAviso(`Registramos la venta de ${venta.nombre}: ${formatearMonto(venta.total)}.`);
+      },
+      onError: (error) => {
+        setErrores(error.campos);
+        setPrevia(error.previa);
+        setPorEnfocar(ORDEN.find((campo) => error.campos[campo]) ?? null);
+        if (error.ocupados.length > 0) {
+          const ocupados = new Set(error.ocupados);
+          setMarcados(ocupados);
+          setBorrador((actual) => {
+            const elegidas = new Set(actual.elegidas);
+            for (const x of lugares.lugares) {
+              if (ocupados.has(x.id)) elegidas.delete(clave(x.fila, x.columna));
+            }
+            return { ...actual, elegidas };
+          });
+        }
+        // Lo que se ve quedó viejo: hay lugares tomados o quitados, o una venta que no se veía.
+        if (error.status === 409 || error.campos.lugares) refrescar();
+      },
+    });
+  }
+
+  function confirmarAnulacion(venta: Venta) {
+    setAviso(null);
+    setSinConfirmar(false);
+    anular.mutate(venta.id, {
+      onSuccess: (anulada) => {
+        if (anulada.id === previa?.id) setPrevia(anulada);
+        setAviso(`Anulaste la venta de ${anulada.nombre}.`);
+      },
+      onError: (error) => {
+        if (error.status === 404) refrescar();
+      },
+    });
+  }
+
+  const hayErrorDeCampo = ORDEN.some((campo) => errores[campo]);
+  const propiedades = (campo: string) => ({
+    id: campo,
+    "aria-invalid": errores[campo] ? true : undefined,
+    "aria-describedby": errores[campo] ? `${campo}-error` : undefined,
+  });
+  const mensaje = (campo: string) =>
+    errores[campo] && (
+      <p className={estilos.errorCampo} id={`${campo}-error`}>
+        {errores[campo]}
+      </p>
+    );
+
+  return (
+    <section className={estilos.pagina}>
+      <h1>Ventas manuales</h1>
+      <p>{evento.nombre}</p>
+      <Link className="enlace-tactil" to={`/admin/eventos/${evento.id}`}>
+        Volver al evento
+      </Link>
+      {sinConfirmar && (
+        <p className={estilos.error} role="alert">
+          No pudimos confirmar tus últimos cambios. Revisa la lista de ventas antes de volver a
+          vender.
+        </p>
+      )}
+      {aviso && (
+        <p className={estilos.aviso} role="status">
+          {aviso}
+        </p>
+      )}
+
+      <h2>Registrar venta</h2>
+      {lugares.modalidad === null || lugares.modalidad === undefined ? (
+        <>
+          <p>Para vender, primero configura los lugares del evento.</p>
+          <Link className="enlace-tactil" to={`/admin/eventos/${evento.id}/lugares`}>
+            Configura los lugares
+          </Link>
+        </>
+      ) : (
+        <form onSubmit={enviar} noValidate>
+          <fieldset className={estilos.formulario} disabled={guardando}>
+            <p className={estilos.ayuda}>Precio base: {formatearMonto(evento.precio_base)}.</p>
+            {numerada ? (
+              // `tabIndex`: un error de lugares lleva el foco aquí.
+              <div className={estilos.campo} {...propiedades("lugares")} tabIndex={-1}>
+                <Cuadricula
+                  filas={lugares.filas ?? 0}
+                  columnas={lugares.columnas ?? 0}
+                  celdas={vista}
+                  elegidas={borrador.elegidas}
+                  onElegir={elegir}
+                />
+                <p>
+                  {elegidos.length > 0
+                    ? `Elegidos: ${elegidos.map((x) => x.etiqueta).join(", ")}`
+                    : "Toca los lugares que vas a vender."}
+                </p>
+                {mensaje("lugares")}
+              </div>
+            ) : (
+              <div className={estilos.campo}>
+                <p>
+                  Ocupados: {lugares.ocupados} de {lugares.cupo}
+                </p>
+                <label htmlFor="cantidad">Cantidad de lugares</label>
+                <input
+                  {...propiedades("cantidad")}
+                  className={estilos.entrada}
+                  value={borrador.cantidad}
+                  onChange={(e) => cambiar({ cantidad: e.target.value })}
+                  inputMode="numeric"
+                  autoComplete="off"
+                />
+                {mensaje("cantidad")}
+              </div>
+            )}
+
+            <fieldset className={estilos.tipos} {...propiedades("tipo")}>
+              <legend>Tipo de venta</legend>
+              {TIPOS.map(([valor, texto]) => (
+                <label key={valor} className={estilos.opcion}>
+                  <input
+                    type="radio"
+                    name="tipo"
+                    checked={borrador.tipo === valor}
+                    onChange={() => cambiar({ tipo: valor })}
+                  />
+                  {texto}
+                </label>
+              ))}
+              {mensaje("tipo")}
+            </fieldset>
+
+            <div className={estilos.campo}>
+              <label htmlFor="nombre">Nombre</label>
+              <input
+                {...propiedades("nombre")}
+                className={estilos.entrada}
+                value={borrador.nombre}
+                onChange={(e) => cambiar({ nombre: e.target.value })}
+                autoComplete="off"
+              />
+              {mensaje("nombre")}
+            </div>
+            <div className={estilos.campo}>
+              <label htmlFor="telefono">Teléfono (opcional)</label>
+              <input
+                {...propiedades("telefono")}
+                type="tel"
+                className={estilos.entrada}
+                value={borrador.telefono}
+                onChange={(e) => cambiar({ telefono: e.target.value })}
+                autoComplete="off"
+              />
+              {mensaje("telefono")}
+            </div>
+
+            {registrar.error && !hayErrorDeCampo && !previa && (
+              <p className={estilos.error} role="alert">
+                {registrar.error.message}
+              </p>
+            )}
+            {previa && (
+              <Registrada
+                venta={previa}
+                onConservar={() => {
+                  nuevoIntento();
+                  setBorrador(VACIO);
+                }}
+                onOtra={nuevoIntento}
+              />
+            )}
+            <button className={estilos.principal} type="submit" disabled={previa !== null}>
+              {registrar.isPending ? "Guardando…" : "Registrar venta"}
+            </button>
+          </fieldset>
+        </form>
+      )}
+
+      <h2>Ventas registradas</h2>
+      {anular.error && (
+        <p className={estilos.error} role="alert">
+          {anular.error.message}
+        </p>
+      )}
+      {ventas.length === 0 ? (
+        <p>Todavía no hay ventas.</p>
+      ) : (
+        <ul className={estilos.lista}>
+          {ventas.map((venta) => (
+            <Fila
+              key={venta.id}
+              venta={venta}
+              registrada={venta.id === previa?.id}
+              bloqueado={guardando}
+              onAnular={() => confirmarAnulacion(venta)}
+            />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+type PropsRegistrada = { venta: Venta; onConservar: () => void; onOtra: () => void };
+
+/** La clave ya es de una venta guardada con otros datos: la persona decide, nada se envía solo. */
+function Registrada({ venta, onConservar, onOtra }: PropsRegistrada) {
+  const caja = useRef<HTMLDivElement>(null);
+  // Al terminar de guardar, el formulario sigue bloqueado un instante: se enfoca el aviso.
+  useEffect(() => caja.current?.focus(), []);
+  const anulada = venta.estado === "cancelado";
+
+  return (
+    <div className={estilos.registrada} role="alert" tabIndex={-1} ref={caja}>
+      <p>
+        Esta venta ya se registró con otros datos.{" "}
+        {anulada
+          ? "Esa venta está anulada."
+          : "Está en la lista de abajo. Para corregirla, anúlala y registra otra aparte."}
+      </p>
+      <p>
+        Guardada: {venta.nombre}, {detalleDe(venta)}, {formatearMonto(venta.total)}.
+      </p>
+      <div className={estilos.acciones}>
+        <button type="button" className={estilos.boton} onClick={onConservar}>
+          {anulada ? "Empezar otra venta" : "Conservar la registrada"}
+        </button>
+        <button type="button" className={estilos.boton} onClick={onOtra}>
+          Registrar otra venta aparte
+        </button>
+      </div>
+    </div>
+  );
+}
+
+type PropsFila = {
+  venta: Venta;
+  registrada: boolean;
+  bloqueado: boolean;
+  onAnular: () => void;
+};
+
+function Fila({ venta, registrada, bloqueado, onAnular }: PropsFila) {
+  const [confirmando, setConfirmando] = useState(false);
+  const boton = useRef<HTMLButtonElement>(null);
+  const [devolverFoco, setDevolverFoco] = useState(false);
+  const referencia = formatearReferencia(venta.referencia);
+
+  useEffect(() => {
+    if (devolverFoco) {
+      boton.current?.focus();
+      setDevolverFoco(false);
+    }
+  }, [devolverFoco]);
+
+  return (
+    <li className={registrada ? `${estilos.fila} ${estilos.resaltada}` : estilos.fila}>
+      {registrada && <p className={estilos.marca}>Ya registrada</p>}
+      <p className={estilos.nombre}>{venta.nombre}</p>
+      <p>
+        {venta.tipo === "cortesia" ? "Cortesía" : "Efectivo"} · {detalleDe(venta)} ·{" "}
+        {formatearMonto(venta.total)}
+      </p>
+      <p className={estilos.ayuda}>
+        {referencia} · {formatearFecha(venta.creado_en)}
+        {venta.telefono && ` · ${venta.telefono}`}
+      </p>
+      {confirmando ? (
+        <Confirmacion
+          pregunta={`¿Anular la venta de ${venta.nombre}? Sus lugares quedarán libres.`}
+          si="Sí, anular"
+          no="No, conservar"
+          onSi={() => {
+            setConfirmando(false);
+            onAnular();
+          }}
+          onNo={() => {
+            setConfirmando(false);
+            setDevolverFoco(true);
+          }}
+        />
+      ) : (
+        <button
+          type="button"
+          className={estilos.boton}
+          aria-label={`Anular la venta de ${venta.nombre}, ${referencia}`}
+          disabled={bloqueado}
+          ref={boton}
+          onClick={() => setConfirmando(true)}
+        >
+          Anular
+        </button>
+      )}
+    </li>
+  );
+}

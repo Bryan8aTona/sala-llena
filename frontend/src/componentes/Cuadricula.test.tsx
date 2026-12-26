@@ -46,6 +46,23 @@ test("fuera de la edición no se elige un ocupado ni un pasillo", () => {
   expect(onElegir).toHaveBeenCalledWith(0, 0);
 });
 
+test("un ocupado que ya estaba elegido se puede soltar", () => {
+  const onElegir = vi.fn();
+  render(
+    <Cuadricula
+      filas={1}
+      columnas={4}
+      celdas={celdas}
+      elegidas={new Set([clave(0, 1)])}
+      onElegir={onElegir}
+    />,
+  );
+
+  expect(boton("A2, ocupado, elegido").disabled).toBe(false);
+  fireEvent.click(boton("A2, ocupado, elegido"));
+  expect(onElegir).toHaveBeenCalledWith(0, 1);
+});
+
 test("en edición se eligen el ocupado y el pasillo", () => {
   const onElegir = pintar(true);
 

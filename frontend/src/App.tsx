@@ -6,6 +6,7 @@ import { Entrar } from "./paginas/admin/Entrar";
 import { EventoDetalle } from "./paginas/admin/EventoDetalle";
 import { EventoNuevo } from "./paginas/admin/EventoNuevo";
 import { InicioAdmin, MarcoAdmin, NoEncontrada } from "./paginas/admin/MarcoAdmin";
+import { Ventas } from "./paginas/admin/Ventas";
 
 function Portada() {
   return (
@@ -29,6 +30,7 @@ export function App() {
           <Route path="eventos/nuevo" element={<EventoNuevo />} />
           <Route path="eventos/:id" element={<EventoDetalle />} />
           <Route path="eventos/:id/lugares" element={<EditorLugares />} />
+          <Route path="eventos/:id/ventas" element={<Ventas />} />
           <Route path="datos-cobro" element={<DatosCobro />} />
           <Route path="*" element={<NoEncontrada />} />
         </Route>

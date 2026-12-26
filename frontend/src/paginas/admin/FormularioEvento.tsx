@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import type { ErrorApi } from "../../api/errores";
 import type { CrearEvento, Evento } from "../../api/eventos";
-import { aFechaLocal } from "../../lib/formato";
+import { aFechaLocal, entero } from "../../lib/formato";
 import estilos from "./FormularioEvento.module.css";
 
 type Valores = {
@@ -57,12 +57,6 @@ function desde(evento?: Evento): Valores {
     prorroga_horas: String(evento.prorroga_horas),
     pregunta_nota: evento.pregunta_nota,
   };
-}
-
-// Un texto que no es entero se manda tal cual: el servidor dice qué corregir.
-function entero(texto: string): number {
-  const limpio = texto.trim();
-  return (/^\d+$/.test(limpio) ? Number(limpio) : texto) as number;
 }
 
 function aCuerpo(v: Valores): CrearEvento {

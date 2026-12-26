@@ -735,7 +735,9 @@ components:
       - modalidad
     ConflictoVenta:
       type: object
-      description: '409: `lugares` son los `id` ocupados; va vacía cuando no aplica.'
+      description: |-
+        409: `lugares` son los `id` ocupados (vacía cuando no aplica). `venta` es la que ya se
+        registró con esa clave y otros datos; nula en los demás casos.
       properties:
         detail:
           type: string
@@ -743,9 +745,14 @@ components:
           type: array
           items:
             type: integer
+        venta:
+          allOf:
+          - $ref: '#/components/schemas/Venta'
+          nullable: true
       required:
       - detail
       - lugares
+      - venta
     CrearEvento:
       type: object
       description: '`nombre` y `precio_base` son obligatorios; el resto, opcional.'
