@@ -404,6 +404,20 @@ test("RN-7: si se anuló en otra pestaña mientras se editaba, queda el mensaje 
   await enfocado(titulo);
 });
 
+test("cancelar una fila que ya salió de la lista la quita y pasa el foco al título", async () => {
+  const { s, consultas } = await conRenta();
+  tocar("Editar el gasto Renta");
+  (s.todos[0] as Gasto).anulado = true;
+  await consultas.invalidateQueries();
+  await texto("Total de gastos: $0.00");
+
+  tocar("Cancelar");
+
+  expect(screen.getByText("Todavía no hay gastos.")).toBeDefined();
+  await enfocado(titulo);
+  expect(s.escrituras()).toHaveLength(0);
+});
+
 test.each(["editar", "anular"])("RN-1: un 404 al %s relee la lista y lo dice", async (accion) => {
   const { s } = await conRenta();
   s.fallas.push({ status: 404, cuerpo: { detail: "No encontrado." } });
