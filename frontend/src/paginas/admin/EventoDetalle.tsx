@@ -103,6 +103,9 @@ function Contenido({ evento, avisar }: { evento: Evento; avisar?: () => void }) 
       <Link className="enlace-tactil" to={`/admin/eventos/${evento.id}/ventas`}>
         Ventas manuales
       </Link>
+      <Link className="enlace-tactil" to={`/admin/eventos/${evento.id}/gastos`}>
+        Gastos
+      </Link>
       <div className={estilos.acciones}>
         {evento.estado === "borrador" && boton("publicar", "Publicar")}
         {evento.estado === "publicado" && boton("pausar", "Pausar")}

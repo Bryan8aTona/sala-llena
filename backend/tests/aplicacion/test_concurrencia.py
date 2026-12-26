@@ -13,11 +13,14 @@ import pytest
 from django.db import connection
 
 from sala_llena.aplicacion.eventos import crear_evento
+from sala_llena.aplicacion.gastos import agregar_gasto
 from sala_llena.aplicacion.lugares import PedidoGeneral, PedidoNumerada, configurar_lugares
 from sala_llena.aplicacion.ventas import PedidoVenta, Venta, registrar_venta
 from sala_llena.datos.apartados import Apartado, Asignacion
 from sala_llena.datos.cuentas import Cuenta
 from sala_llena.datos.eventos import Evento
+from sala_llena.datos.gastos import Gasto
+from sala_llena.datos.historial import RegistroHistorial
 from sala_llena.datos.lugares import Lugar
 from sala_llena.dominio.apartados import Tipo
 from sala_llena.dominio.lugares import LugaresInvalidos, LugarPedido
@@ -112,6 +115,21 @@ def test_la_misma_clave_crea_una_sola_venta(cuenta: Cuenta) -> None:  # RN-26
     assert len({venta.id for venta, _ in resultados}) == 1
     assert sum(creada for _, creada in resultados) == 1
     assert Apartado.objects.count() == 1
+
+
+def test_la_misma_clave_crea_un_solo_gasto(cuenta: Cuenta) -> None:  # RN-7, RN-31
+    evento = general(cuenta, cupo=1)
+    clave = uuid.uuid4()
+
+    resultados = a_la_vez(
+        lambda _: agregar_gasto(cuenta, evento.pk, clave, "Renta", Decimal("5000"), AHORA)
+    )
+
+    assert all(isinstance(r, tuple) for r in resultados), resultados
+    assert len({gasto.pk for gasto, _ in resultados}) == 1
+    assert sum(creado for _, creado in resultados) == 1
+    assert Gasto.objects.count() == 1
+    assert RegistroHistorial.objects.filter(entidad="gasto").count() == 1
 
 
 @pytest.mark.parametrize("vuelta", range(3))

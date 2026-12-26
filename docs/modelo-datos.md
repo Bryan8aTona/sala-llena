@@ -136,9 +136,13 @@ Un lugar dentro de un apartado.
 | Campo | Tipo | Reglas |
 | --- | --- | --- |
 | `evento` | FK → Evento | — |
-| `concepto` | texto ≤ 120 | Obligatorio |
+| `concepto` | texto ≤ 120 | Obligatorio; CHECK no vacío (RN-7) |
 | `monto` | monto | CHECK > 0 (RN-7) |
-| `anulado` | booleano | Un gasto anulado no suma (RN-7) |
+| `anulado` | booleano | Un gasto anulado no suma (RN-7). No se borra (RN-31) |
+| `clave_intento` | UUID, nulo | La manda quien agrega un gasto: repetir el envío no crea otro (RN-7). Nulo en los copiados al duplicar |
+
+- Único (`evento`, `clave_intento`).
+- No lleva fecha: la hora de cada cambio está en el historial.
 
 ### RegistroHistorial
 Tabla de solo agregar ([ADR 0009](decisiones/0009-historial-de-solo-agregar.md)).
@@ -156,7 +160,7 @@ Tabla de solo agregar ([ADR 0009](decisiones/0009-historial-de-solo-agregar.md))
 
 - Índice (`evento`, `ocurrido_en`).
 - CHECK: `entidad` y `actor` en sus valores.
-- `datos` no lleva nombres ni teléfonos: el historial no se edita. En una venta guarda `tipo`, `total` (texto) y las etiquetas de sus `lugares` o la `cantidad`; en un vencimiento, `estado_anterior`.
+- `datos` no lleva nombres ni teléfonos: el historial no se edita. En una venta guarda `tipo`, `total` (texto) y las etiquetas de sus `lugares` o la `cantidad`; en un vencimiento, `estado_anterior`. En un gasto guarda `concepto` y `monto` (texto con dos cifras) y, al editar, `anterior` y `nuevo` de lo que cambió: un nombre escrito en un concepto queda ahí de forma permanente.
 - La aplicación solo inserta; no hay ruta ni caso de uso que lo edite o borre (RN-31).
 
 ## Valores generados

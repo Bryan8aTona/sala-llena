@@ -78,6 +78,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/eventos/{id}/gastos/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar los gastos vigentes de un evento y su total */
+        get: operations["eventos_gastos_retrieve"];
+        put?: never;
+        /** Agregar un gasto */
+        post: operations["eventos_gastos_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/eventos/{id}/gastos/{gasto_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Editar un gasto */
+        patch: operations["eventos_gastos_partial_update"];
+        trace?: never;
+    };
+    "/api/admin/eventos/{id}/gastos/{gasto_id}/anular/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Anular un gasto */
+        post: operations["eventos_gastos_anular_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/eventos/{id}/lugares/": {
         parameters: {
             query?: never;
@@ -214,6 +266,16 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AgregarGasto: {
+            /**
+             * Format: uuid
+             * @description Un UUID por intento: repetirlo no crea otro gasto.
+             */
+            clave: string;
+            concepto: string;
+            /** Format: decimal */
+            monto: string;
+        };
         /**
          * @description Numerada: `filas`, `columnas` y `lugares`. General: `cupo`. Lo de la otra modalidad se
          *     ignora.
@@ -224,6 +286,11 @@ export interface components {
             columnas?: number;
             lugares?: components["schemas"]["LugarPedido"][];
             cupo?: number;
+        };
+        /** @description 409: `gasto` es el gasto como está guardado. */
+        ConflictoGasto: {
+            detail: string;
+            gasto: components["schemas"]["Gasto"];
         };
         /**
          * @description 409: `lugares` son los `id` ocupados (vacía cuando no aplica). `venta` es la que ya se
@@ -282,6 +349,13 @@ export interface components {
             vigencia_horas?: string[];
             prorroga_horas?: string[];
             pregunta_nota?: string[];
+            detail?: string;
+        };
+        /** @description 400: una lista de mensajes por cada campo con error. */
+        ErrorGasto: {
+            clave?: string[];
+            concepto?: string[];
+            monto?: string[];
             detail?: string;
         };
         /**
@@ -356,6 +430,18 @@ export interface components {
          * @enum {string}
          */
         EventoEstadoEnum: "borrador" | "publicado" | "pausado";
+        Gasto: {
+            id: number;
+            concepto: string;
+            /** Format: decimal */
+            monto: string;
+            anulado: boolean;
+        };
+        Gastos: {
+            gastos: components["schemas"]["Gasto"][];
+            /** Format: decimal */
+            total: string;
+        };
         /** @description Los cuatro campos; `instrucciones` es opcional (si falta, queda vacío). */
         GuardarDatosCobro: {
             banco: string;
@@ -422,6 +508,12 @@ export interface components {
             nombre?: string;
             /** Format: decimal */
             precio_base?: string;
+        };
+        /** @description Cualquier subconjunto de los campos. */
+        PatchedEditarGasto: {
+            concepto?: string;
+            /** Format: decimal */
+            monto?: string;
         };
         /** @description Numerada: `lugares`. General: `cantidad`. Lo de la otra modalidad se ignora. */
         RegistrarVenta: {
@@ -765,6 +857,228 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    eventos_gastos_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Gastos"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    eventos_gastos_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgregarGasto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Gasto"];
+                };
+            };
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Gasto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorGasto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictoGasto"];
+                };
+            };
+        };
+    };
+    eventos_gastos_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gasto_id: number;
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedEditarGasto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Gasto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorGasto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictoGasto"];
+                };
+            };
+        };
+    };
+    eventos_gastos_anular_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gasto_id: number;
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Gasto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

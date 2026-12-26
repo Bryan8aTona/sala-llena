@@ -258,6 +258,206 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: ''
+  /api/admin/eventos/{id}/gastos/:
+    get:
+      operationId: eventos_gastos_retrieve
+      summary: Listar los gastos vigentes de un evento y su total
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - eventos
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Gastos'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+    post:
+      operationId: eventos_gastos_create
+      summary: Agregar un gasto
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - eventos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgregarGasto'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Gasto'
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Gasto'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorGasto'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConflictoGasto'
+          description: ''
+  /api/admin/eventos/{id}/gastos/{gasto_id}/:
+    patch:
+      operationId: eventos_gastos_partial_update
+      summary: Editar un gasto
+      parameters:
+      - in: path
+        name: gasto_id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - eventos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedEditarGasto'
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Gasto'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorGasto'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConflictoGasto'
+          description: ''
+  /api/admin/eventos/{id}/gastos/{gasto_id}/anular/:
+    post:
+      operationId: eventos_gastos_anular_create
+      summary: Anular un gasto
+      parameters:
+      - in: path
+        name: gasto_id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - eventos
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Gasto'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
   /api/admin/eventos/{id}/lugares/:
     get:
       operationId: eventos_lugares_retrieve
@@ -713,6 +913,24 @@ paths:
           description: ''
 components:
   schemas:
+    AgregarGasto:
+      type: object
+      properties:
+        clave:
+          type: string
+          format: uuid
+          description: 'Un UUID por intento: repetirlo no crea otro gasto.'
+        concepto:
+          type: string
+          maxLength: 120
+        monto:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+      required:
+      - clave
+      - concepto
+      - monto
     ConfigurarLugares:
       type: object
       description: |-
@@ -733,6 +951,17 @@ components:
           type: integer
       required:
       - modalidad
+    ConflictoGasto:
+      type: object
+      description: '409: `gasto` es el gasto como está guardado.'
+      properties:
+        detail:
+          type: string
+        gasto:
+          $ref: '#/components/schemas/Gasto'
+      required:
+      - detail
+      - gasto
     ConflictoVenta:
       type: object
       description: |-
@@ -886,6 +1115,24 @@ components:
           items:
             type: string
         pregunta_nota:
+          type: array
+          items:
+            type: string
+        detail:
+          type: string
+    ErrorGasto:
+      type: object
+      description: '400: una lista de mensajes por cada campo con error.'
+      properties:
+        clave:
+          type: array
+          items:
+            type: string
+        concepto:
+          type: array
+          items:
+            type: string
+        monto:
           type: array
           items:
             type: string
@@ -1075,6 +1322,38 @@ components:
         * `borrador` - borrador
         * `publicado` - publicado
         * `pausado` - pausado
+    Gasto:
+      type: object
+      properties:
+        id:
+          type: integer
+        concepto:
+          type: string
+        monto:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        anulado:
+          type: boolean
+      required:
+      - anulado
+      - concepto
+      - id
+      - monto
+    Gastos:
+      type: object
+      properties:
+        gastos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Gasto'
+        total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,18}(?:\.\d{0,2})?$
+      required:
+      - gastos
+      - total
     GuardarDatosCobro:
       type: object
       description: Los cuatro campos; `instrucciones` es opcional (si falta, queda
@@ -1244,6 +1523,17 @@ components:
           type: string
           maxLength: 120
         precio_base:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+    PatchedEditarGasto:
+      type: object
+      description: Cualquier subconjunto de los campos.
+      properties:
+        concepto:
+          type: string
+          maxLength: 120
+        monto:
           type: string
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$

@@ -7,7 +7,6 @@ import {
   claveAnular,
   claveVentas,
   ErrorVenta,
-  nuevaClave,
   type RegistrarVenta,
   useAnularVenta,
   useRefrescarVentas,
@@ -19,6 +18,7 @@ import { Confirmacion } from "../../componentes/Confirmacion";
 import { type CeldaVista, Cuadricula } from "../../componentes/Cuadricula";
 import { clave } from "../../lib/cuadricula";
 import { entero, formatearFecha, formatearMonto, formatearReferencia } from "../../lib/formato";
+import { nuevaClave } from "../../lib/intento";
 import { NoEncontrada } from "./MarcoAdmin";
 import estilos from "./Ventas.module.css";
 
