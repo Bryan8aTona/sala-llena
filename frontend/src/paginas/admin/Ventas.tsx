@@ -7,6 +7,7 @@ import {
   claveAnular,
   claveVentas,
   ErrorVenta,
+  nuevaClave,
   type RegistrarVenta,
   useAnularVenta,
   useRefrescarVentas,
@@ -59,6 +60,7 @@ function Carga({ id }: { id: number }) {
       evento={evento.data}
       lugares={lugares.data}
       ventas={ventas.data}
+      ventasLeidasEn={ventas.dataUpdatedAt}
       avisarVenta={alVender.avisar}
       avisarAnulacion={alAnular.avisar}
     />
@@ -82,8 +84,8 @@ type Borrador = {
   nombre: string;
   telefono: string;
   cantidad: string;
-  /** Por `clave(fila, columna)`. */
-  elegidas: ReadonlySet<string>;
+  /** Los `id`: si en una celda aparece otro lugar, no queda elegido. */
+  elegidos: ReadonlySet<number>;
 };
 
 const VACIO: Borrador = {
@@ -91,7 +93,7 @@ const VACIO: Borrador = {
   nombre: "",
   telefono: "",
   cantidad: "",
-  elegidas: new Set(),
+  elegidos: new Set(),
 };
 
 /** Los campos, en el orden en que se ven. */
@@ -101,22 +103,25 @@ type PropsContenido = {
   evento: Evento;
   lugares: Lugares;
   ventas: Venta[];
+  /** Cuándo se leyó la lista, en milisegundos. */
+  ventasLeidasEn: number;
   avisarVenta?: () => void;
   avisarAnulacion?: () => void;
 };
 
-function Contenido({ evento, lugares, ventas, avisarVenta, avisarAnulacion }: PropsContenido) {
+function Contenido(props: PropsContenido) {
+  const { evento, lugares, ventas, ventasLeidasEn, avisarVenta, avisarAnulacion } = props;
   const registrar = useRegistrarVenta(evento.id);
   const anular = useAnularVenta(evento.id);
   const refrescar = useRefrescarVentas(evento.id);
   const [borrador, setBorrador] = useState(VACIO);
   // Una por intento (RN-26): reintentar con la misma no vende dos veces. Solo cambia cuando el
   // servidor responde la venta o cuando la persona decide registrar otra.
-  const [claveIntento, setClaveIntento] = useState(() => crypto.randomUUID());
+  const [claveIntento, setClaveIntento] = useState(nuevaClave);
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [marcados, setMarcados] = useState<ReadonlySet<number>>(new Set());
   /** La venta que el servidor ya tiene con esta clave y otros datos. */
-  const [previa, setPrevia] = useState<Venta | null>(null);
+  const [previa, setPrevia] = useState<{ venta: Venta; desde: number } | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [porEnfocar, setPorEnfocar] = useState<string | null>(null);
   const sinVerVenta = useAviso(avisarVenta);
@@ -138,15 +143,19 @@ function Contenido({ evento, lugares, ventas, avisarVenta, avisarAnulacion }: Pr
     setAviso(null);
   }, []);
 
-  const elegir = useCallback((fila: number, columna: number) => {
-    setBorrador((actual) => {
-      const elegidas = new Set(actual.elegidas);
-      const llave = clave(fila, columna);
-      if (!elegidas.delete(llave)) elegidas.add(llave);
-      return { ...actual, elegidas };
-    });
-    setAviso(null);
-  }, []);
+  const elegir = useCallback(
+    (fila: number, columna: number) => {
+      const lugar = lugares.lugares.find((x) => x.fila === fila && x.columna === columna);
+      if (!lugar) return;
+      setBorrador((actual) => {
+        const elegidos = new Set(actual.elegidos);
+        if (!elegidos.delete(lugar.id)) elegidos.add(lugar.id);
+        return { ...actual, elegidos };
+      });
+      setAviso(null);
+    },
+    [lugares.lugares],
+  );
 
   const vista = new Map<string, CeldaVista>();
   for (const lugar of lugares.lugares) {
@@ -157,10 +166,17 @@ function Contenido({ evento, lugares, ventas, avisarVenta, avisarAnulacion }: Pr
       error: marcados.has(lugar.id),
     });
   }
-  const elegidos = lugares.lugares.filter((x) => borrador.elegidas.has(clave(x.fila, x.columna)));
+  const elegidos = lugares.lugares.filter((x) => borrador.elegidos.has(x.id));
+  const celdasElegidas = new Set(elegidos.map((x) => clave(x.fila, x.columna)));
+  const enLista = ventas.some((x) => x.id === previa?.venta.id);
+  // Fuera de una lista leída después del 409, la venta ya no está vigente; fuera de una anterior,
+  // no se sabe.
+  const anulada =
+    previa?.venta.estado === "cancelado" ||
+    (previa !== null && !enLista && ventasLeidasEn >= previa.desde);
 
   function nuevoIntento() {
-    setClaveIntento(crypto.randomUUID());
+    setClaveIntento(nuevaClave());
     setPrevia(null);
     setErrores({});
     setMarcados(new Set());
@@ -170,11 +186,9 @@ function Contenido({ evento, lugares, ventas, avisarVenta, avisarAnulacion }: Pr
   /** Quita de lo elegido los lugares con esos `id`. */
   function soltar(ids: number[]) {
     setBorrador((actual) => {
-      const elegidas = new Set(actual.elegidas);
-      for (const x of lugares.lugares) {
-        if (ids.includes(x.id)) elegidas.delete(clave(x.fila, x.columna));
-      }
-      return { ...actual, elegidas };
+      const elegidos = new Set(actual.elegidos);
+      for (const id of ids) elegidos.delete(id);
+      return { ...actual, elegidos };
     });
   }
 
@@ -197,7 +211,7 @@ function Contenido({ evento, lugares, ventas, avisarVenta, avisarAnulacion }: Pr
       : { ...comun, cantidad: entero(borrador.cantidad) };
     registrar.mutate(pedido, {
       onSuccess: (venta) => {
-        setClaveIntento(crypto.randomUUID());
+        setClaveIntento(nuevaClave());
         if (venta.estado === "cancelado") {
           setAviso(
             "Esta venta ya se había anulado y no se registró de nuevo. Si hace falta, regístrala otra vez.",
@@ -211,7 +225,7 @@ function Contenido({ evento, lugares, ventas, avisarVenta, avisarAnulacion }: Pr
         setErrores(error.campos);
         setPorEnfocar(ORDEN.find((campo) => error.campos[campo]) ?? null);
         if (error instanceof ErrorVenta) {
-          setPrevia(error.previa);
+          setPrevia(error.previa && { venta: error.previa, desde: Date.now() });
           if (error.ocupados.length > 0) {
             setMarcados(new Set(error.ocupados));
             soltar(error.ocupados);
@@ -226,9 +240,12 @@ function Contenido({ evento, lugares, ventas, avisarVenta, avisarAnulacion }: Pr
   function confirmarAnulacion(venta: Venta) {
     setAviso(null);
     setSinConfirmar(false);
+    // El error del último intento puede dejar de ser cierto; la clave no cambia.
+    setErrores({});
+    registrar.reset();
     anular.mutate(venta.id, {
       onSuccess: (anulada) => {
-        if (anulada.id === previa?.id) setPrevia(anulada);
+        if (anulada.id === previa?.venta.id) setPrevia({ ...previa, venta: anulada });
         setAviso(`Anulaste la venta de ${anulada.nombre}.`);
       },
       onError: (error) => {
@@ -288,7 +305,7 @@ function Contenido({ evento, lugares, ventas, avisarVenta, avisarAnulacion }: Pr
                   filas={lugares.filas ?? 0}
                   columnas={lugares.columnas ?? 0}
                   celdas={vista}
-                  elegidas={borrador.elegidas}
+                  elegidas={celdasElegidas}
                   onElegir={elegir}
                 />
                 <p>
@@ -363,8 +380,10 @@ function Contenido({ evento, lugares, ventas, avisarVenta, avisarAnulacion }: Pr
             )}
             {previa && (
               <Registrada
-                venta={previa}
-                enLista={ventas.some((x) => x.id === previa.id)}
+                venta={previa.venta}
+                enLista={enLista}
+                anulada={anulada}
+                onActualizar={refrescar}
                 onConservar={() => {
                   nuevoIntento();
                   setBorrador(VACIO);
@@ -372,9 +391,7 @@ function Contenido({ evento, lugares, ventas, avisarVenta, avisarAnulacion }: Pr
                 onOtra={() => {
                   nuevoIntento();
                   // Los de una venta vigente ya no se pueden vender otra vez.
-                  if (ventas.some((x) => x.id === previa.id)) {
-                    soltar(previa.lugares.map((x) => x.id));
-                  }
+                  if (!anulada) soltar(previa.venta.lugares.map((x) => x.id));
                 }}
               />
             )}
@@ -399,7 +416,7 @@ function Contenido({ evento, lugares, ventas, avisarVenta, avisarAnulacion }: Pr
             <Fila
               key={venta.id}
               venta={venta}
-              registrada={venta.id === previa?.id}
+              registrada={venta.id === previa?.venta.id}
               bloqueado={guardando}
               onAnular={() => confirmarAnulacion(venta)}
             />
@@ -413,16 +430,19 @@ function Contenido({ evento, lugares, ventas, avisarVenta, avisarAnulacion }: Pr
 type PropsRegistrada = {
   venta: Venta;
   enLista: boolean;
+  anulada: boolean;
+  onActualizar: () => void;
   onConservar: () => void;
   onOtra: () => void;
 };
 
 /** La clave ya es de una venta guardada con otros datos: la persona decide, nada se envía solo. */
-function Registrada({ venta, enLista, onConservar, onOtra }: PropsRegistrada) {
+function Registrada(props: PropsRegistrada) {
+  const { venta, enLista, anulada, onActualizar, onConservar, onOtra } = props;
   const caja = useRef<HTMLDivElement>(null);
   // Al terminar de guardar, el formulario sigue bloqueado un instante: se enfoca el aviso.
   useEffect(() => caja.current?.focus(), []);
-  const anulada = venta.estado === "cancelado";
+  const sinSaber = !anulada && !enLista;
 
   return (
     <div className={estilos.registrada} role="alert" tabIndex={-1} ref={caja}>
@@ -432,18 +452,24 @@ function Registrada({ venta, enLista, onConservar, onOtra }: PropsRegistrada) {
           ? "Esa venta está anulada."
           : enLista
             ? "Está en la lista de abajo. Para corregirla, anúlala y registra otra aparte."
-            : "No aparece en la lista de abajo: puede que ya se haya anulado."}
+            : "Todavía no aparece en la lista de abajo. Actualízala antes de decidir."}
       </p>
       <p>
         Guardada: {venta.nombre}, {detalleDe(venta)}, {formatearMonto(venta.total)}.
       </p>
       <div className={estilos.acciones}>
         <button type="button" className={estilos.boton} onClick={onConservar}>
-          {anulada || !enLista ? "Empezar otra venta" : "Conservar la registrada"}
+          {anulada ? "Empezar otra venta" : "Conservar la registrada"}
         </button>
-        <button type="button" className={estilos.boton} onClick={onOtra}>
-          Registrar otra venta aparte
-        </button>
+        {sinSaber ? (
+          <button type="button" className={estilos.boton} onClick={onActualizar}>
+            Actualizar la lista
+          </button>
+        ) : (
+          <button type="button" className={estilos.boton} onClick={onOtra}>
+            Registrar otra venta aparte
+          </button>
+        )}
       </div>
     </div>
   );

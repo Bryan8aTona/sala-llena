@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../../App";
 import { alExpirarSesion } from "../../api/cliente";
+import type { components } from "../../api/esquema";
 import { type Peticion, ponerCookieCsrf, retener, servidorFalso } from "../../pruebas/servidor";
 
 // Issue #20: pantalla de ventas manuales (RN-26, RNF-4, RNF-11).
@@ -21,36 +22,9 @@ const EVENTO = {
   modalidad: "numerada",
 };
 
-type Lugar = {
-  id: number;
-  fila: number;
-  columna: number;
-  etiqueta: string;
-  precio: string | null;
-  ocupado: boolean;
-};
-
-type Venta = {
-  id: number;
-  tipo: string;
-  estado: string;
-  referencia: string;
-  nombre: string;
-  telefono: string | null;
-  cantidad: number;
-  lugares: { id: number; etiqueta: string; precio: string }[];
-  total: string;
-  creado_en: string;
-};
-
-type Pedido = {
-  clave: string;
-  tipo: string;
-  nombre: string;
-  telefono: string | null;
-  lugares?: number[];
-  cantidad?: number;
-};
+type Lugar = components["schemas"]["Lugar"];
+type Venta = components["schemas"]["Venta"];
+type Pedido = components["schemas"]["RegistrarVenta"];
 
 /** Un servidor con memoria, como el real: la clave repetida no vende dos veces. */
 function servidor(modalidad: "numerada" | "general" | null = "numerada") {
@@ -87,7 +61,7 @@ function servidor(modalidad: "numerada" | "general" | null = "numerada") {
       estado: "pagado",
       referencia: `K7Q4R${id}`,
       nombre: pedido.nombre,
-      telefono: pedido.telefono,
+      telefono: pedido.telefono ?? null,
       cantidad,
       lugares: vendidos,
       total: (pedido.tipo === "cortesia" ? 0 : suma).toFixed(2),
@@ -557,7 +531,8 @@ test("RN-26: si la registrada deja de estar en la lista, el aviso no dice que es
   tocar(/^Anular la venta de Luz/);
   tocar("Sí, anular");
 
-  expect(await texto(/No aparece en la lista/)).toBeDefined();
+  // La lista ya se leyó después del aviso: que no esté quiere decir que se anuló.
+  expect(await texto(/Esa venta está anulada/)).toBeDefined();
   expect(screen.queryByText(/Está en la lista de abajo/)).toBeNull();
 });
 
@@ -578,4 +553,94 @@ test("RN-26: registrar otra aparte suelta los lugares que ya son de la registrad
   tocar("Registrar otra venta aparte");
 
   expect(screen.getByText("Elegidos: A2")).toBeDefined();
+});
+
+test("RN-26: si la lista no se pudo leer, no da por anulada la registrada ni deja vender otra", async () => {
+  const s = servidor("general");
+  s.fallas.push({ status: 502, guarda: true });
+  const base = globalThis.fetch;
+  let sinLista = false;
+  vi.stubGlobal("fetch", async (entrada: Request) => {
+    if (sinLista && entrada.method === "GET" && new URL(entrada.url).pathname === RUTA) {
+      throw new TypeError("Failed to fetch");
+    }
+    return base(entrada);
+  });
+  abrir();
+  await cargada();
+  sinLista = true;
+  poner("Cantidad de lugares", "2");
+  poner("Nombre", "Luz");
+  registrar();
+  await screen.findByRole("alert");
+  await waitFor(() => expect(boton("Registrar venta").disabled).toBe(false));
+  poner("Cantidad de lugares", "3");
+  registrar();
+
+  expect(await texto(/Todavía no aparece en la lista/)).toBeDefined();
+  expect(screen.queryByText(/anulad/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Registrar otra venta aparte" })).toBeNull();
+  expect(boton("Registrar venta").disabled).toBe(true);
+
+  sinLista = false;
+  tocar("Actualizar la lista");
+
+  expect(await texto("Ya registrada")).toBeDefined();
+  expect(boton("Registrar otra venta aparte").disabled).toBe(false);
+});
+
+test("al anular se quita el error del último intento de venta", async () => {
+  const s = servidor("general");
+  s.vender({ clave: "x", tipo: "efectivo", nombre: "Sol", telefono: null, cantidad: 5 });
+  s.fallas.push({
+    status: 409,
+    cuerpo: { detail: "Ya no quedan lugares libres.", lugares: [], venta: null },
+  });
+  abrir();
+  await cargada();
+  poner("Cantidad de lugares", "1");
+  poner("Nombre", "Luz");
+  registrar();
+  await texto("Ya no quedan lugares libres.");
+
+  tocar(/^Anular la venta de Sol/);
+  tocar("Sí, anular");
+
+  await texto("Anulaste la venta de Sol.");
+  expect(screen.queryByText("Ya no quedan lugares libres.")).toBeNull();
+});
+
+test("RN-14: si en la celda elegida ahora hay otro lugar, no queda elegido", async () => {
+  const s = servidor();
+  s.fallas.push({
+    status: 400,
+    cuerpo: { lugares: ["Un lugar que elegiste ya no existe. Recarga la página."] },
+  });
+  abrir();
+  await cargada();
+  tocar("A1, libre");
+  poner("Nombre", "Luz");
+  // En otro dispositivo se quitó y se creó otro en la misma celda.
+  (s.lugares[0] as Lugar).id = 50;
+
+  registrar();
+
+  await texto(/ya no existe/);
+  await waitFor(() => expect(boton("A1, libre").getAttribute("aria-pressed")).toBe("false"));
+});
+
+test("la clave se genera también sin contexto seguro (HTTP en la red local)", async () => {
+  const s = servidor("general");
+  const real = globalThis.crypto;
+  vi.stubGlobal("crypto", { getRandomValues: real.getRandomValues.bind(real) });
+  abrir();
+  await cargada();
+  poner("Cantidad de lugares", "1");
+  poner("Nombre", "Luz");
+  registrar();
+
+  await texto(/Registramos la venta de Luz/);
+  expect(s.enviado(0).clave).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
 });
