@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 import { type Evento, useEvento } from "../../api/eventos";
 import {
   claveGuardarGastos,
+  type EditarGasto,
   ErrorGasto,
   type Gasto,
   type Gastos as Lista,
@@ -181,7 +182,7 @@ function Contenido(props: PropsContenido) {
     );
   }
 
-  function guardarEdicion(gasto: Gasto, cambios: Campos) {
+  function guardarEdicion(gasto: Gasto, cambios: EditarGasto) {
     limpiarMensajes();
     editar.mutate(
       { gasto: gasto.id, cambios },
@@ -393,7 +394,7 @@ function Registrado({ gasto, enLista, anulado, onConservar, onOtro }: PropsRegis
       </p>
       <div className={estilos.acciones}>
         <button type="button" className={estilos.boton} onClick={onConservar}>
-          Conservar el registrado
+          {anulado ? "Empezar otro gasto" : "Conservar el registrado"}
         </button>
         <button type="button" className={estilos.boton} onClick={onOtro}>
           Agregar otro aparte
@@ -410,13 +411,15 @@ type PropsEdicion = {
   error?: string;
   guardando: boolean;
   bloqueado: boolean;
-  onGuardar: (cambios: Campos) => void;
+  onGuardar: (cambios: EditarGasto) => void;
   onCancelar: () => void;
 };
 
 function Edicion(props: PropsEdicion) {
   const { gasto, errores, error, guardando, bloqueado, onGuardar, onCancelar } = props;
-  const [valores, setValores] = useState({ concepto: gasto.concepto, monto: gasto.monto });
+  // Solo lo tocado se envía: lo demás pudo cambiar desde otro dispositivo y no se revierte.
+  const [cambios, setCambios] = useState<EditarGasto>({});
+  const valores = { concepto: gasto.concepto, monto: gasto.monto, ...cambios };
   useEffect(() => document.getElementById("editar-concepto")?.focus(), []);
 
   return (
@@ -425,7 +428,7 @@ function Edicion(props: PropsEdicion) {
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        if (!bloqueado) onGuardar({ ...valores, monto: valores.monto.trim() });
+        if (!bloqueado) onGuardar({ ...cambios, monto: cambios.monto?.trim() });
       }}
     >
       <fieldset className={estilos.formulario} disabled={bloqueado}>
@@ -433,7 +436,7 @@ function Edicion(props: PropsEdicion) {
           prefijo="editar-"
           valores={valores}
           errores={errores}
-          onCambio={(cambios) => setValores((actual) => ({ ...actual, ...cambios }))}
+          onCambio={(nuevos) => setCambios((actual) => ({ ...actual, ...nuevos }))}
         />
         {error && !ORDEN.some((campo) => errores[campo]) && (
           <p className={estilos.error} role="alert">

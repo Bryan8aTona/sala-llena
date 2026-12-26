@@ -300,6 +300,11 @@ test("RN-7: si se anula el del aviso, el aviso lo dice", async () => {
 
   expect(await texto(/Ese gasto está anulado\./)).toBeDefined();
   expect(screen.queryByText(/edítalo en la lista/)).toBeNull();
+  // No hay nada que conservar: el botón lo dice.
+  expect(screen.queryByRole("button", { name: "Conservar el registrado" })).toBeNull();
+  tocar("Empezar otro gasto");
+  expect(campo(alta(), "Monto").value).toBe("");
+  expect(boton("Agregar gasto").disabled).toBe(false);
 });
 
 test("RN-7: un reintento que devuelve un gasto anulado no lo anuncia como agregado", async () => {
@@ -340,9 +345,37 @@ test("RN-7: se edita en la fila y cancelar no envía nada", async () => {
   tocar("Guardar");
 
   expect(await texto("Guardamos Renta: $5,500.00.")).toBeDefined();
-  expect(s.escrituras()[0]?.cuerpo).toEqual({ concepto: "Renta", monto: "5500" });
+  expect(s.escrituras()[0]?.cuerpo).toEqual({ monto: "5500" });
   expect(screen.getByText("Total de gastos: $5,500.00")).toBeDefined();
   await enfocado(() => boton(/^Editar el gasto Renta,/));
+});
+
+test("RN-7: solo manda lo tocado, para no revertir lo cambiado desde otro lado", async () => {
+  const { s } = await conRenta();
+  tocar(/^Editar el gasto Renta,/);
+  // Otro dispositivo corrige el monto con la fila abierta.
+  (s.todos[0] as Gasto).monto = "5500.00";
+  poner(fila("Renta"), "Concepto", "Sala");
+  tocar("Guardar");
+
+  expect(await texto("Guardamos Sala: $5,500.00.")).toBeDefined();
+  expect(s.escrituras()[0]?.cuerpo).toEqual({ concepto: "Sala" });
+});
+
+test("RN-7: tras una respuesta perdida, volver al valor anterior sí lo guarda", async () => {
+  const { s } = await conRenta();
+  s.fallas.push({ status: 502, guarda: true });
+  tocar(/^Editar el gasto Renta,/);
+  poner(fila("Renta"), "Monto", "5500");
+  tocar("Guardar");
+  await texto("Total de gastos: $5,500.00");
+  await texto(/Algo salió mal/);
+
+  poner(fila("Renta"), "Monto", "5000.00");
+  tocar("Guardar");
+
+  expect(await texto("Guardamos Renta: $5,000.00.")).toBeDefined();
+  expect(s.escrituras()[1]?.cuerpo).toEqual({ monto: "5000.00" });
 });
 
 test("RN-7: con una fila en edición las demás no se editan", async () => {
