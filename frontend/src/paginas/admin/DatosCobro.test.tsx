@@ -562,3 +562,28 @@ test("si falla sin respuesta clara, al volver muestra lo que el servidor sí gua
   await screen.findByRole("alert");
   expect(banco().value).toBe("Banorte");
 });
+
+test("si el guardado falla antes de volver, avisa al volver una sola vez", async () => {
+  servidorFalso({
+    ...SESION,
+    ...EVENTOS,
+    [`GET ${RUTA}`]: LEIDOS,
+    [`PUT ${RUTA}`]: { status: 500, cuerpo: "boom" },
+  });
+  const consultas = abrir();
+  await screen.findByLabelText("Banco");
+  const soltar = retener("PUT");
+  await guardarSinEsperar();
+  fireEvent.click(screen.getByRole("link", { name: "Sala llena" }));
+  soltar();
+  await waitFor(() => expect(consultas.isMutating()).toBe(0));
+
+  fireEvent.click(screen.getByRole("link", { name: "Datos de cobro" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "No pudimos confirmar tus últimos cambios. Revisa los datos antes de guardar.",
+  );
+
+  salirYVolver();
+  await screen.findByLabelText("Banco");
+  expect(screen.queryByRole("alert")).toBeNull();
+});

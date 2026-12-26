@@ -84,6 +84,8 @@ type Props = {
   /** Sin evento, crea; con evento, edita. */
   evento?: Evento;
   guardando: boolean;
+  /** Algo más está cambiando el evento: no se puede editar ni guardar. */
+  bloqueado?: boolean;
   error: ErrorApi | null;
   guardado: boolean;
   onGuardar: (cuerpo: CrearEvento) => void;
@@ -95,12 +97,20 @@ type Props = {
 export function FormularioEvento({
   evento,
   guardando,
+  bloqueado = false,
   error,
   guardado,
   onGuardar,
   onCambio,
 }: Props) {
   const [valores, setValores] = useState<Valores>(() => desde(evento));
+  // RN-5: si el cierre cambió (cerrar apartados), guardar el anterior los reabriría. Se ajusta al
+  // pintar, y lo escrito en los demás campos se queda.
+  const [cierreVisto, setCierreVisto] = useState(evento?.cierre_apartados);
+  if (evento && evento.cierre_apartados !== cierreVisto) {
+    setCierreVisto(evento.cierre_apartados);
+    setValores((actuales) => ({ ...actuales, cierre_apartados: desde(evento).cierre_apartados }));
+  }
   const errores = error?.campos ?? {};
   const hayErrorDeCampo = ORDEN.some((campo) => errores[campo]);
 
@@ -157,7 +167,7 @@ export function FormularioEvento({
   return (
     <form className={estilos.formulario} onSubmit={enviar} noValidate>
       {/* Lo escrito mientras se guarda no se envía, y el aviso lo daría por guardado. */}
-      <fieldset className={estilos.campos} disabled={guardando}>
+      <fieldset className={estilos.campos} disabled={guardando || bloqueado}>
         <div className={estilos.campo}>
           <label htmlFor="nombre">Nombre del evento</label>
           <input {...propiedades("nombre")} autoComplete="off" />
@@ -218,7 +228,7 @@ export function FormularioEvento({
             Guardamos los cambios.
           </p>
         )}
-        <button className={estilos.boton} type="submit" disabled={guardando}>
+        <button className={estilos.boton} type="submit" disabled={guardando || bloqueado}>
           {guardando ? "Guardando…" : "Guardar"}
         </button>
       </fieldset>

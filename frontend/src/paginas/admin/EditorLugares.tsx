@@ -1,7 +1,9 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
+import { useGuardadoPrevio } from "../../api/guardado";
 import {
   type ConfigurarLugares,
+  claveLugares,
   ErrorLugares,
   type Lugares,
   useGuardarLugares,
@@ -26,12 +28,18 @@ export function EditorLugares() {
   if (!Number.isInteger(id)) {
     return <NoEncontrada />;
   }
-  return <Carga id={id} />;
+  // Con `key`, nada de un evento pasa a otro.
+  return <Carga key={id} id={id} />;
 }
 
 function Carga({ id }: { id: number }) {
   const lugares = useLugares(id);
+  const previo = useGuardadoPrevio(claveLugares(id));
 
+  // Un editor ahora saldría con lo anterior, y guardarlo revertiría el cambio.
+  if (previo.estado === "pending") {
+    return <p role="status">Guardando los lugares…</p>;
+  }
   if (lugares.isPending) {
     return <p role="status">Cargando…</p>;
   }
@@ -41,7 +49,7 @@ function Carga({ id }: { id: number }) {
   if (lugares.data === null) {
     return <NoEncontrada />;
   }
-  return <Editor id={id} inicial={lugares.data} />;
+  return <Editor id={id} inicial={lugares.data} falloPrevio={previo.estado === "error"} />;
 }
 
 type Modalidad = ConfigurarLugares["modalidad"];
@@ -98,7 +106,9 @@ function quitados(guardado: Lugares, modalidad: Modalidad | null, celdas: Celdas
 type Errores = { generales: Record<string, string>; celdas: Map<string, Record<string, string>> };
 const SIN_ERRORES: Errores = { generales: {}, celdas: new Map() };
 
-function Editor({ id, inicial }: { id: number; inicial: Lugares }) {
+type PropsEditor = { id: number; inicial: Lugares; falloPrevio: boolean };
+
+function Editor({ id, inicial, falloPrevio }: PropsEditor) {
   const guardar = useGuardarLugares(id);
   const [guardado, setGuardado] = useState(inicial);
   const [borrador, setBorrador] = useState(() => borradorDe(inicial));
@@ -107,6 +117,7 @@ function Editor({ id, inicial }: { id: number; inicial: Lugares }) {
   const [erroresTamano, setErroresTamano] = useState<Record<string, string>>({});
   const [exito, setExito] = useState(false);
   const [porEnfocar, setPorEnfocar] = useState<string | null>(null);
+  const [sinConfirmar, setSinConfirmar] = useState(falloPrevio);
 
   const { modalidad, filas, columnas, celdas } = borrador;
   const elegir = useCallback((fila: number, columna: number) => setElegida({ fila, columna }), []);
@@ -178,6 +189,7 @@ function Editor({ id, inicial }: { id: number; inicial: Lugares }) {
         : { modalidad, filas, columnas, lugares: pedidos.lugares };
     setErrores(SIN_ERRORES);
     setExito(false);
+    setSinConfirmar(false);
     guardar.mutate(cuerpo, {
       onSuccess: (nuevo) => {
         setGuardado(nuevo);
@@ -216,6 +228,11 @@ function Editor({ id, inicial }: { id: number; inicial: Lugares }) {
       <Link className="enlace-tactil" to={`/admin/eventos/${id}`}>
         Volver al evento
       </Link>
+      {sinConfirmar && (
+        <p className={estilos.error} role="alert">
+          No pudimos confirmar tus últimos cambios. Revisa los datos antes de guardar.
+        </p>
+      )}
 
       {/* Al guardar se rehace con la respuesta: lo editado mientras tanto se perdería. */}
       <fieldset className={estilos.editor} disabled={guardar.isPending}>

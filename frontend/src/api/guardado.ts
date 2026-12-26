@@ -1,0 +1,138 @@
+// Cómo escriben la caché los guardados, para que todos lo hagan igual: datos de cobro, evento y
+// lugares.
+import {
+  type QueryClient,
+  type QueryKey,
+  useMutation,
+  useMutationState,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import type { ErrorApi } from "./errores";
+import { type Cuenta, claveSesion, conRed } from "./sesion";
+
+/** `avisado`: su fallo ya se le mostró a la persona. */
+type AlEnviar = { usuario?: string; avisado: boolean };
+
+const cuentaActual = (consultas: QueryClient) =>
+  consultas.getQueryData<Cuenta | null>(claveSesion)?.usuario;
+
+// Con la cuenta en la clave, ninguna ve el guardado de otra (RNF-2).
+const claveGuardar = (clave: QueryKey, usuario?: string) => ["guardar", usuario, ...clave];
+
+type Guardado<TDatos, TVariables> = {
+  /** Qué se guarda: con ella lo encuentra `useGuardadoPrevio`. */
+  clave: QueryKey;
+  enviar: (variables: TVariables) => Promise<TDatos>;
+  /** En qué consulta queda la respuesta. */
+  destino: (datos: TDatos) => QueryKey;
+  /** La lectura que dice cómo quedó un guardado sin respuesta clara. */
+  releer?: { queryKey: QueryKey; queryFn: () => Promise<unknown> };
+  /** Otras consultas que el guardado deja viejas. */
+  relacionadas?: QueryKey[];
+  /** La respuesta solo se conserva si alguien está viendo la consulta. */
+  soloSiSeVe?: boolean;
+};
+
+export function useGuardar<TDatos, TVariables, TError extends ErrorApi = ErrorApi>({
+  clave,
+  enviar,
+  destino,
+  releer,
+  relacionadas = [],
+  soloSiSeVe = false,
+}: Guardado<TDatos, TVariables>) {
+  const consultas = useQueryClient();
+  const seConserva = (queryKey: QueryKey) =>
+    !soloSiSeVe || (consultas.getQueryCache().find({ queryKey })?.isActive() ?? false);
+  const invalidar = () =>
+    Promise.all(
+      relacionadas.map((queryKey) => consultas.invalidateQueries({ queryKey, exact: true })),
+    );
+
+  const guardado = useMutation<TDatos, TError, TVariables, AlEnviar>({
+    mutationKey: claveGuardar(clave, cuentaActual(consultas)),
+    // No se descarta: un fallo se avisa aunque la persona tarde en volver.
+    gcTime: Number.POSITIVE_INFINITY,
+    mutationFn: (variables) => conRed(() => enviar(variables)),
+    onMutate: () => ({ usuario: cuentaActual(consultas), avisado: false }),
+    onSuccess: async (datos, _enviados, alEnviar) => {
+      // La sesión pudo cambiar mientras se guardaba (RNF-2).
+      if (cuentaActual(consultas) !== alEnviar.usuario) {
+        return;
+      }
+      const queryKey = destino(datos);
+      if (seConserva(queryKey)) {
+        // Una lectura que salió antes puede llegar después y traer lo anterior.
+        await consultas.cancelQueries({ queryKey, exact: true });
+        consultas.setQueryData(queryKey, datos);
+      }
+      await invalidar();
+    },
+    onError: async (error, _enviados, alEnviar) => {
+      // Sin respuesta clara (red o 5xx) el servidor pudo haber guardado: se lee de nuevo antes de
+      // dar el guardado por terminado. Un solo intento, para no retrasar el aviso de error.
+      const dudoso = error.status === 0 || error.status >= 500;
+      if (!dudoso || cuentaActual(consultas) !== alEnviar?.usuario) {
+        return;
+      }
+      if (releer && seConserva(releer.queryKey)) {
+        await consultas.cancelQueries({ queryKey: releer.queryKey, exact: true });
+        // Si la lectura también falla, queda lo que ya había.
+        await consultas
+          .fetchQuery({ ...releer, staleTime: 0, retry: false, networkMode: "always" })
+          .catch(() => {});
+      }
+      // Sin esperarlas: sus reintentos retrasarían el aviso.
+      void invalidar();
+    },
+  });
+
+  const { isError, context } = guardado;
+  // Un fallo que ya se ve en esta pantalla no se vuelve a avisar al regresar.
+  useEffect(() => {
+    if (isError && context) {
+      context.avisado = true;
+    }
+  }, [isError, context]);
+
+  return guardado;
+}
+
+/** Cómo van los guardados de `clave` que se enviaron en una visita anterior a la pantalla: los que
+ * seguían en curso al abrirla y los que fallaron sin que nadie lo viera. Uno que se envíe desde
+ * ahora no cuenta, porque su formulario sigue montado. */
+export function useGuardadoPrevio<TDatos = unknown>(clave: QueryKey) {
+  const consultas = useQueryClient();
+  const [previos] = useState(() =>
+    consultas
+      .getMutationCache()
+      .findAll({ mutationKey: claveGuardar(clave, cuentaActual(consultas)), exact: true })
+      .filter(({ state }) => {
+        const alEnviar = state.context as AlEnviar | undefined;
+        return state.status === "pending" || (state.status === "error" && !alEnviar?.avisado);
+      }),
+  );
+  const estados = useMutationState({
+    filters: { predicate: (guardado) => previos.some((previo) => previo === guardado) },
+    select: (guardado) => guardado.state,
+  });
+  const estado = (["pending", "error", "success"] as const).find((uno) =>
+    estados.some((guardado) => guardado.status === uno),
+  );
+
+  useEffect(() => {
+    // Con otro todavía en curso, el aviso aún no se muestra.
+    if (estado !== "error") {
+      return;
+    }
+    for (const { state } of previos) {
+      if (state.status === "error" && state.context) {
+        (state.context as AlEnviar).avisado = true;
+      }
+    }
+  }, [previos, estado]);
+
+  const datos = estados.find((guardado) => guardado.status === "success")?.data;
+  return { estado, datos: datos as TDatos | undefined };
+}

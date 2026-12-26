@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../../App";
@@ -55,6 +55,7 @@ function abrir(ruta: string) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return consultas;
 }
 
 const campo = (nombre: string) => screen.getByLabelText(nombre) as HTMLInputElement;
@@ -474,4 +475,456 @@ test("tras un 400 los campos se liberan, con lo escrito y el foco en el campo ma
   expect(editables()).toEqual(CAMPOS_EVENTO);
   expect(campo("Nombre del evento").value).toBe("Otro");
   await waitFor(() => expect(document.activeElement).toBe(campo("Precio base (MXN)")));
+});
+
+// --- El cierre nuevo en la misma visita (RN-5, issue #67) ---
+
+const EVENTO = "/api/admin/eventos/7/";
+const CERRAR = `${EVENTO}cerrar/`;
+const CIERRE = "Cierre de apartados (opcional)";
+const CERRADO = "2026-07-10T18:30:00Z";
+const CERRADO_LOCAL = "2026-07-10T12:30";
+const publicado = (extra: Record<string, unknown> = {}) =>
+  evento({ estado: "publicado", apartados_abiertos: true, ...extra });
+const cerrado = (extra: Record<string, unknown> = {}) =>
+  evento({ estado: "publicado", cierre_apartados: CERRADO, ...extra });
+const tocar = (nombre: string) => fireEvent.click(screen.getByRole("button", { name: nombre }));
+const enviados = (peticiones: { metodo: string; cuerpo: unknown }[], metodo: string) =>
+  peticiones.filter((p) => p.metodo === metodo).map((p) => p.cuerpo);
+
+async function enElEvento() {
+  await screen.findByRole("heading", { name: "Función privada" });
+}
+
+test("RN-5: tras cerrar apartados, guardar otro campo envía el cierre nuevo", async () => {
+  const { peticiones } = servidorFalso({
+    ...SESION,
+    [`GET ${EVENTO}`]: { status: 200, cuerpo: publicado() },
+    [`POST ${CERRAR}`]: { status: 200, cuerpo: cerrado() },
+    [`PATCH ${EVENTO}`]: { status: 200, cuerpo: cerrado({ nombre: "Nuevo" }) },
+  });
+  abrir("/admin/eventos/7");
+  await enElEvento();
+  poner("Descripción (opcional)", "Sin guardar");
+
+  tocar("Cerrar apartados");
+
+  await screen.findByText("Cerraste los apartados.");
+  expect(campo(CIERRE).value).toBe(CERRADO_LOCAL);
+  expect(campo("Descripción (opcional)").value).toBe("Sin guardar");
+
+  poner("Nombre del evento", "Nuevo");
+  tocar("Guardar");
+  await screen.findByText("Guardamos los cambios.");
+  expect(enviados(peticiones, "PATCH")[0]).toMatchObject({
+    nombre: "Nuevo",
+    descripcion: "Sin guardar",
+    cierre_apartados: CERRADO_LOCAL,
+  });
+});
+
+test("RN-5: si cerrar se queda sin respuesta pero el servidor cerró, toma el cierre", async () => {
+  let enServidor = publicado();
+  servidorFalso({
+    ...SESION,
+    [`GET ${EVENTO}`]: () => ({ status: 200, cuerpo: enServidor }),
+    [`POST ${CERRAR}`]: () => {
+      enServidor = cerrado();
+      return { status: 502, cuerpo: "sin respuesta" };
+    },
+  });
+  abrir("/admin/eventos/7");
+  await enElEvento();
+
+  tocar("Cerrar apartados");
+
+  await screen.findByRole("alert");
+  await waitFor(() => expect(campo(CIERRE).value).toBe(CERRADO_LOCAL));
+});
+
+test("RN-5: si el cierre no se movió, se queda lo escrito", async () => {
+  servidorFalso({
+    ...SESION,
+    [`GET ${EVENTO}`]: { status: 200, cuerpo: cerrado({ estado: "pausado" }) },
+    [`POST ${CERRAR}`]: { status: 200, cuerpo: cerrado({ estado: "pausado" }) },
+  });
+  abrir("/admin/eventos/7");
+  await enElEvento();
+  poner(CIERRE, "2026-07-11T10:00");
+
+  tocar("Cerrar apartados");
+
+  await screen.findByText("Los apartados ya estaban cerrados.");
+  expect(campo(CIERRE).value).toBe("2026-07-11T10:00");
+});
+
+test("RN-5: mientras corre una acción no se puede guardar el formulario", async () => {
+  servidorFalso({
+    ...SESION,
+    [`GET ${EVENTO}`]: { status: 200, cuerpo: publicado() },
+    [`POST ${CERRAR}`]: { status: 200, cuerpo: cerrado() },
+  });
+  abrir("/admin/eventos/7");
+  await enElEvento();
+  const soltar = retener("POST", CERRAR);
+
+  tocar("Cerrar apartados");
+
+  await waitFor(() => expect(editables()).toEqual([]));
+  expect(screen.getByRole("button", { name: "Guardar" }).matches(":disabled")).toBe(true);
+  soltar();
+  await screen.findByText("Cerraste los apartados.");
+  expect(editables()).toEqual(CAMPOS_EVENTO);
+});
+
+test("RN-5: mientras se guarda el formulario no salen acciones activas", async () => {
+  servidorFalso({
+    ...SESION,
+    [`GET ${EVENTO}`]: { status: 200, cuerpo: publicado() },
+    [`PATCH ${EVENTO}`]: { status: 200, cuerpo: publicado() },
+  });
+  abrir("/admin/eventos/7");
+  await enElEvento();
+  const soltar = retener("PATCH");
+
+  tocar("Guardar");
+
+  await screen.findByRole("button", { name: "Guardando…" });
+  for (const nombre of ["Pausar", "Cerrar apartados"]) {
+    expect(screen.getByRole("button", { name: nombre }).matches(":disabled")).toBe(true);
+  }
+  soltar();
+  await screen.findByText("Guardamos los cambios.");
+  expect(screen.getByRole("button", { name: "Pausar" }).matches(":disabled")).toBe(false);
+});
+
+// --- Salir y volver con un guardado en curso (RN-4, RN-5, issue #67) ---
+
+const SIN_CONFIRMAR =
+  "No pudimos confirmar tus últimos cambios. Revisa los datos antes de guardar.";
+const CREAR_SIN_CONFIRMAR =
+  "No pudimos confirmar si tu evento se guardó. Revisa tus eventos antes de crearlo otra vez.";
+const UNO = { ...COBRO, [`GET ${LISTA}`]: { status: 200, cuerpo: [evento()] } };
+const irAlInicio = () => fireEvent.click(screen.getByRole("link", { name: "Sala llena" }));
+
+async function volverAlEvento() {
+  fireEvent.click(await screen.findByRole("link", { name: "Función privada" }));
+}
+
+async function guardarNombreSinEsperar() {
+  poner("Nombre del evento", "Nuevo");
+  tocar("Guardar");
+  await screen.findByRole("button", { name: "Guardando…" });
+}
+
+const terminado = (consultas: QueryClient) => waitFor(() => expect(consultas.isMutating()).toBe(0));
+
+test("al volver con una edición en curso no deja editar y al terminar muestra lo guardado", async () => {
+  servidorFalso({
+    ...SESION,
+    ...UNO,
+    [`GET ${EVENTO}`]: { status: 200, cuerpo: publicado() },
+    [`PATCH ${EVENTO}`]: { status: 200, cuerpo: publicado({ nombre: "Nuevo" }) },
+  });
+  abrir("/admin/eventos/7");
+  await enElEvento();
+  const soltar = retener("PATCH");
+  await guardarNombreSinEsperar();
+
+  irAlInicio();
+  await volverAlEvento();
+
+  expect((await screen.findByRole("status")).textContent).toBe("Guardando los cambios del evento…");
+  expect(screen.queryByLabelText("Nombre del evento")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Pausar" })).toBeNull();
+
+  soltar();
+  await screen.findByRole("heading", { name: "Nuevo" });
+  expect(campo("Nombre del evento").value).toBe("Nuevo");
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("al volver con «Cerrar apartados» en curso espera y muestra el cierre nuevo", async () => {
+  servidorFalso({
+    ...SESION,
+    ...UNO,
+    [`GET ${EVENTO}`]: { status: 200, cuerpo: publicado() },
+    [`POST ${CERRAR}`]: { status: 200, cuerpo: cerrado() },
+  });
+  abrir("/admin/eventos/7");
+  await enElEvento();
+  const soltar = retener("POST", CERRAR);
+  tocar("Cerrar apartados");
+
+  irAlInicio();
+  await volverAlEvento();
+
+  await screen.findByText("Guardando los cambios del evento…");
+  expect(screen.queryByLabelText(CIERRE)).toBeNull();
+  soltar();
+  await screen.findByLabelText(CIERRE);
+  expect(campo(CIERRE).value).toBe(CERRADO_LOCAL);
+});
+
+test("una lectura vieja que llega después de guardar el evento no lo pisa", async () => {
+  let enServidor = evento();
+  const { peticiones } = servidorFalso({
+    ...SESION,
+    ...UNO,
+    [`GET ${EVENTO}`]: () => ({ status: 200, cuerpo: enServidor }),
+    [`PATCH ${EVENTO}`]: { status: 200, cuerpo: evento({ nombre: "Nuevo" }) },
+  });
+  abrir("/admin/eventos/7");
+  await enElEvento();
+  const soltarPatch = retener("PATCH");
+  const soltarGet = retener("GET", EVENTO);
+  await guardarNombreSinEsperar();
+  irAlInicio();
+  await volverAlEvento();
+  const lecturas = () => peticiones.filter((p) => p.metodo === "GET" && p.ruta === EVENTO);
+  await waitFor(() => expect(lecturas()).toHaveLength(2));
+
+  soltarPatch();
+  await screen.findByRole("heading", { name: "Nuevo" });
+  enServidor = evento({ nombre: "Nuevo" });
+  await act(async () => {
+    soltarGet();
+    await new Promise((resolver) => setTimeout(resolver, 0));
+  });
+  irAlInicio();
+  await volverAlEvento();
+
+  await screen.findByRole("heading", { name: "Nuevo" });
+  expect(campo("Nombre del evento").value).toBe("Nuevo");
+});
+
+test("si la edición que seguía en curso falla, lo dice hasta que se guarda de nuevo", async () => {
+  let intento = 0;
+  servidorFalso({
+    ...SESION,
+    ...UNO,
+    [`GET ${EVENTO}`]: { status: 200, cuerpo: evento() },
+    [`PATCH ${EVENTO}`]: () => {
+      intento += 1;
+      return intento === 1
+        ? { status: 500, cuerpo: "boom" }
+        : { status: 200, cuerpo: evento({ nombre: "Nuevo" }) };
+    },
+  });
+  abrir("/admin/eventos/7");
+  await enElEvento();
+  const soltar = retener("PATCH");
+  await guardarNombreSinEsperar();
+  irAlInicio();
+  await volverAlEvento();
+  await screen.findByText("Guardando los cambios del evento…");
+
+  soltar();
+
+  expect((await screen.findByRole("alert")).textContent).toBe(SIN_CONFIRMAR);
+  poner("Nombre del evento", "Nuevo");
+  tocar("Guardar");
+  await screen.findByText("Guardamos los cambios.");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("si la edición falla antes de volver, avisa al volver una sola vez", async () => {
+  servidorFalso({
+    ...SESION,
+    ...UNO,
+    [`GET ${EVENTO}`]: { status: 200, cuerpo: evento() },
+    [`PATCH ${EVENTO}`]: { status: 400, cuerpo: { nombre: ["Escribe otro nombre."] } },
+  });
+  const consultas = abrir("/admin/eventos/7");
+  await enElEvento();
+  const soltar = retener("PATCH");
+  await guardarNombreSinEsperar();
+  irAlInicio();
+  soltar();
+  await terminado(consultas);
+
+  await volverAlEvento();
+  expect((await screen.findByRole("alert")).textContent).toBe(SIN_CONFIRMAR);
+
+  irAlInicio();
+  await volverAlEvento();
+  await enElEvento();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("un error que ya se vio en pantalla no se vuelve a avisar al regresar", async () => {
+  servidorFalso({
+    ...SESION,
+    ...UNO,
+    [`GET ${EVENTO}`]: { status: 200, cuerpo: evento() },
+    [`PATCH ${EVENTO}`]: { status: 500, cuerpo: "boom" },
+  });
+  abrir("/admin/eventos/7");
+  await enElEvento();
+  poner("Nombre del evento", "Nuevo");
+  tocar("Guardar");
+  await screen.findByRole("alert");
+
+  irAlInicio();
+  await volverAlEvento();
+
+  await enElEvento();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("si la edición falla sin respuesta clara, al volver muestra lo que sí se guardó", async () => {
+  let enServidor = evento();
+  const { peticiones } = servidorFalso({
+    ...SESION,
+    ...UNO,
+    [`GET ${EVENTO}`]: () => ({ status: 200, cuerpo: enServidor }),
+    [`PATCH ${EVENTO}`]: { status: 502, cuerpo: "sin respuesta" },
+  });
+  abrir("/admin/eventos/7");
+  await enElEvento();
+  const soltar = retener("PATCH");
+  await guardarNombreSinEsperar();
+  irAlInicio();
+  await volverAlEvento();
+  const lecturas = () => peticiones.filter((p) => p.metodo === "GET" && p.ruta === EVENTO);
+  await waitFor(() => expect(lecturas()).toHaveLength(2));
+
+  enServidor = evento({ nombre: "Nuevo" });
+  soltar();
+
+  await screen.findByRole("alert");
+  expect(campo("Nombre del evento").value).toBe("Nuevo");
+});
+
+test("al volver a «Crear evento» a medio guardado espera y lleva al evento creado", async () => {
+  const { peticiones } = servidorFalso({
+    ...SESION,
+    ...UNO,
+    [`POST ${LISTA}`]: { status: 201, cuerpo: evento() },
+    [`GET ${EVENTO}`]: { status: 200, cuerpo: evento() },
+  });
+  abrir("/admin/eventos/nuevo");
+  await screen.findByRole("heading", { name: "Crear evento" });
+  const soltar = retener("POST");
+  tocar("Guardar");
+  await screen.findByRole("button", { name: "Guardando…" });
+
+  irAlInicio();
+  fireEvent.click(await screen.findByRole("link", { name: "Crear evento" }));
+
+  expect((await screen.findByRole("status")).textContent).toBe("Guardando tu evento…");
+  expect(screen.queryByLabelText("Nombre del evento")).toBeNull();
+
+  soltar();
+  await enElEvento();
+  expect(enviados(peticiones, "POST")).toHaveLength(1);
+});
+
+test.each([
+  ["con la persona de vuelta", true],
+  ["antes de que vuelva", false],
+])("si crear falla %s, dice que revise sus eventos", async (_caso, vuelveAntes) => {
+  servidorFalso({ ...SESION, ...UNO, [`POST ${LISTA}`]: { status: 500, cuerpo: "boom" } });
+  const consultas = abrir("/admin/eventos/nuevo");
+  await screen.findByRole("heading", { name: "Crear evento" });
+  const soltar = retener("POST");
+  tocar("Guardar");
+  await screen.findByRole("button", { name: "Guardando…" });
+  irAlInicio();
+  const volver = async () =>
+    fireEvent.click(await screen.findByRole("link", { name: "Crear evento" }));
+
+  if (vuelveAntes) {
+    await volver();
+    await screen.findByText("Guardando tu evento…");
+    soltar();
+  } else {
+    soltar();
+    await terminado(consultas);
+    await volver();
+  }
+
+  expect((await screen.findByRole("alert")).textContent).toBe(CREAR_SIN_CONFIRMAR);
+  expect(campo("Nombre del evento").value).toBe("");
+});
+
+// RNF-2: la respuesta de un guardado de otra cuenta no entra a la caché de la actual.
+const BETO = {
+  "DELETE /api/admin/sesion/": { status: 204 },
+  "POST /api/admin/sesion/": { status: 200, cuerpo: { usuario: "beto", nombre: "Beto" } },
+};
+
+async function entrarComoBeto() {
+  tocar("Cerrar sesión");
+  fireEvent.change(await screen.findByLabelText("Usuario"), { target: { value: "beto" } });
+  poner("Contraseña", "x");
+  tocar("Entrar");
+  await screen.findByText("Beto");
+}
+
+/** El evento es de Ana: al entrar Beto, el servidor responde 404. */
+function eventoDeAna() {
+  let deAna = true;
+  return {
+    [`GET ${EVENTO}`]: () =>
+      deAna ? { status: 200, cuerpo: publicado() } : { status: 404, cuerpo: {} },
+    "DELETE /api/admin/sesion/": () => {
+      deAna = false;
+      return { status: 204 };
+    },
+    "POST /api/admin/sesion/": BETO["POST /api/admin/sesion/"],
+  };
+}
+
+const NO_ENCONTRADA = { name: "No encontramos esta página" };
+
+test.each([
+  ["editar", "PATCH", EVENTO, "Guardar"],
+  ["cerrar apartados", "POST", CERRAR, "Cerrar apartados"],
+])(
+  "%s: la respuesta de la cuenta anterior no llega a la nueva",
+  async (_caso, metodo, ruta, boton) => {
+    servidorFalso({
+      ...SESION,
+      ...eventoDeAna(),
+      [`${metodo} ${ruta}`]: { status: 200, cuerpo: cerrado({ nombre: "De Ana" }) },
+    });
+    const consultas = abrir("/admin/eventos/7");
+    await enElEvento();
+    const soltar = retener(metodo, ruta);
+    tocar(boton);
+    await waitFor(() => expect(consultas.isMutating()).toBe(1));
+
+    await entrarComoBeto();
+    await screen.findByRole("heading", NO_ENCONTRADA);
+    soltar();
+    await terminado(consultas);
+
+    expect(screen.getByRole("heading", NO_ENCONTRADA)).toBeDefined();
+    expect(screen.queryByText("De Ana")).toBeNull();
+  },
+);
+
+test("crear: la respuesta de la cuenta anterior no llega a la nueva", async () => {
+  servidorFalso({
+    ...SESION,
+    ...COBRO,
+    ...BETO,
+    [`POST ${LISTA}`]: { status: 201, cuerpo: evento() },
+  });
+  const consultas = abrir("/admin/eventos/nuevo");
+  await screen.findByRole("heading", { name: "Crear evento" });
+  const soltar = retener("POST", LISTA);
+  tocar("Guardar");
+  await screen.findByRole("button", { name: "Guardando…" });
+
+  await entrarComoBeto();
+  await screen.findByRole("heading", { name: "Crear evento" });
+  expect(screen.queryByRole("status")).toBeNull();
+  soltar();
+  await terminado(consultas);
+
+  expect(consultas.getQueryData(["eventos", 7])).toBeUndefined();
+  expect(screen.getByRole("heading", { name: "Crear evento" })).toBeDefined();
 });

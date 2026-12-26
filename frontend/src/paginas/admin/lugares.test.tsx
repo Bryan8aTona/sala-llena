@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../../App";
 import { alExpirarSesion } from "../../api/cliente";
-import { type Peticion, ponerCookieCsrf, servidorFalso } from "../../pruebas/servidor";
+import { type Peticion, ponerCookieCsrf, retener, servidorFalso } from "../../pruebas/servidor";
 
 // Issue #18: editor de cuadrícula y cupo (RN-8, RN-9, RN-10, RN-11, RNF-5).
 const SESION = {
@@ -84,6 +84,7 @@ function abrir(ruta = "/admin/eventos/7/lugares") {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return consultas;
 }
 
 function servir(actual: unknown, alGuardar: Parameters<typeof servidorFalso>[0][string] = guardar) {
@@ -314,4 +315,210 @@ test("mientras guarda no se puede editar, y la respuesta trae los id", async () 
   expect(await screen.findByText("Guardamos los lugares.")).toBeDefined();
   expect(campo("Etiqueta").matches(":disabled")).toBe(false);
   expect(cuerpos(peticiones)).toHaveLength(1);
+});
+
+// --- Salir y volver con un guardado en curso (RN-9, RN-10, RN-11, issue #67) ---
+
+const SIN_CONFIRMAR =
+  "No pudimos confirmar tus últimos cambios. Revisa los datos antes de guardar.";
+const EVENTO = {
+  "GET /api/admin/eventos/7/": {
+    status: 200,
+    cuerpo: {
+      id: 7,
+      nombre: "Función privada",
+      descripcion: "",
+      slug_publico: "abc",
+      estado: "borrador",
+      modalidad: "general",
+      inicio: null,
+      cierre_apartados: null,
+      precio_base: "150.00",
+      max_por_apartado: 6,
+      vigencia_horas: 24,
+      prorroga_horas: 48,
+      pregunta_nota: "",
+      creado_en: "2026-06-01T12:00:00Z",
+      apartados_abiertos: false,
+    },
+  },
+};
+const enlace = (nombre: string) => screen.findByRole("link", { name: nombre });
+const salir = async () => fireEvent.click(await enlace("Volver al evento"));
+const volver = async () => fireEvent.click(await enlace("Configurar lugares"));
+const cupo = () => campo("Cupo (lugares)").value;
+const terminado = (consultas: QueryClient) => waitFor(() => expect(consultas.isMutating()).toBe(0));
+
+/** Un evento de entrada general con cupo 10, que se cambia a 80. */
+function conCupo(alGuardar?: Parameters<typeof servidorFalso>[0][string]) {
+  const servidor = { cupo: 10 };
+  const falso = servidorFalso({
+    ...SESION,
+    ...EVENTO,
+    [`GET ${RUTA}`]: () => ({ status: 200, cuerpo: general(servidor.cupo) }),
+    [`PUT ${RUTA}`]:
+      alGuardar ??
+      (() => {
+        servidor.cupo = 80;
+        return { status: 200, cuerpo: general(80) };
+      }),
+  });
+  return { ...falso, servidor };
+}
+
+async function guardarSinEsperar() {
+  await cargada();
+  poner("Cupo (lugares)", "80");
+  tocar("Guardar");
+  await screen.findByRole("button", { name: "Guardando…" });
+}
+
+test("al volver con los lugares guardándose no deja editar y al terminar muestra lo guardado", async () => {
+  conCupo();
+  abrir();
+  const soltar = retener("PUT");
+  await guardarSinEsperar();
+
+  await salir();
+  await volver();
+
+  expect((await screen.findByRole("status")).textContent).toBe("Guardando los lugares…");
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Guardar/ })).toBeNull();
+
+  soltar();
+  await cargada();
+  expect(cupo()).toBe("80");
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("una lectura vieja que llega después de guardar los lugares no los pisa", async () => {
+  const { peticiones, servidor } = conCupo(() => ({ status: 200, cuerpo: general(80) }));
+  abrir();
+  const soltarPut = retener("PUT");
+  await guardarSinEsperar();
+  const soltarVieja = retener("GET", RUTA);
+  await salir();
+  await volver();
+  const lecturas = () => peticiones.filter((p) => p.metodo === "GET" && p.ruta === RUTA);
+  await waitFor(() => expect(lecturas()).toHaveLength(2));
+
+  soltarPut();
+  await cargada();
+  expect(cupo()).toBe("80");
+  await act(async () => {
+    soltarVieja();
+    await new Promise((resolver) => setTimeout(resolver, 0));
+  });
+
+  expect(servidor.cupo).toBe(10);
+  expect(cupo()).toBe("80");
+});
+
+test("lo guardado con el editor cerrado no se conserva: al abrirlo pide lo actual", async () => {
+  const { servidor } = conCupo();
+  const consultas = abrir();
+  const soltar = retener("PUT");
+  await guardarSinEsperar();
+  await salir();
+  // Como con la red de verdad: la respuesta llega cuando la consulta del editor ya se descartó.
+  await waitFor(() => expect(consultas.getQueryState(["eventos", 7, "lugares"])).toBeUndefined());
+  soltar();
+  await terminado(consultas);
+  servidor.cupo = 55;
+
+  await volver();
+
+  await cargada();
+  expect(cupo()).toBe("55");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("si los lugares fallan con la persona de vuelta, avisa hasta que se guarda de nuevo", async () => {
+  let intento = 0;
+  conCupo(() => {
+    intento += 1;
+    return intento === 1 ? { status: 500, cuerpo: "boom" } : { status: 200, cuerpo: general(80) };
+  });
+  abrir();
+  const soltar = retener("PUT");
+  await guardarSinEsperar();
+  await salir();
+  await volver();
+  await screen.findByText("Guardando los lugares…");
+
+  soltar();
+
+  expect((await screen.findByRole("alert")).textContent).toBe(SIN_CONFIRMAR);
+  expect(cupo()).toBe("10");
+  poner("Cupo (lugares)", "80");
+  tocar("Guardar");
+  await screen.findByText("Guardamos los lugares.");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("si los lugares fallan antes de volver, avisa al volver una sola vez", async () => {
+  conCupo({ status: 500, cuerpo: "boom" });
+  const consultas = abrir();
+  const soltar = retener("PUT");
+  await guardarSinEsperar();
+  await salir();
+  soltar();
+  await terminado(consultas);
+
+  await volver();
+  expect((await screen.findByRole("alert")).textContent).toBe(SIN_CONFIRMAR);
+
+  await salir();
+  await volver();
+  await cargada();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("si guardar los lugares queda sin respuesta, al volver muestra lo que sí se guardó", async () => {
+  const { peticiones, servidor } = conCupo({ status: 502, cuerpo: "sin respuesta" });
+  abrir();
+  const soltar = retener("PUT");
+  await guardarSinEsperar();
+  await salir();
+  await volver();
+  const lecturas = () => peticiones.filter((p) => p.metodo === "GET" && p.ruta === RUTA);
+  await waitFor(() => expect(lecturas()).toHaveLength(2));
+
+  servidor.cupo = 80;
+  soltar();
+
+  await screen.findByRole("alert");
+  expect(cupo()).toBe("80");
+});
+
+// RNF-2: la respuesta de un guardado de otra cuenta no entra a la caché de la actual.
+test("lugares: la respuesta de la cuenta anterior no llega a la nueva", async () => {
+  let deAna = true;
+  servidorFalso({
+    ...SESION,
+    [`GET ${RUTA}`]: () =>
+      deAna ? { status: 200, cuerpo: general(10) } : { status: 404, cuerpo: {} },
+    [`PUT ${RUTA}`]: { status: 200, cuerpo: general(80) },
+    "DELETE /api/admin/sesion/": () => {
+      deAna = false;
+      return { status: 204 };
+    },
+    "POST /api/admin/sesion/": { status: 200, cuerpo: { usuario: "beto", nombre: "Beto" } },
+  });
+  const consultas = abrir();
+  const soltar = retener("PUT");
+  await guardarSinEsperar();
+
+  tocar("Cerrar sesión");
+  fireEvent.change(await screen.findByLabelText("Usuario"), { target: { value: "beto" } });
+  poner("Contraseña", "x");
+  tocar("Entrar");
+  await screen.findByRole("heading", { name: "No encontramos esta página" });
+  soltar();
+  await terminado(consultas);
+
+  expect(screen.getByRole("heading", { name: "No encontramos esta página" })).toBeDefined();
+  expect(screen.queryByLabelText("Cupo (lugares)")).toBeNull();
 });
