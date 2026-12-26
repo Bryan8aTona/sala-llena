@@ -1,6 +1,7 @@
 """RN-29: texto normalizado para buscar por nombre sin distinguir mayúsculas ni acentos."""
 
 import pytest
+
 from sala_llena.dominio.texto import normalizar_texto
 
 

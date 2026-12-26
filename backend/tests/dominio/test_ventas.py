@@ -3,7 +3,9 @@
 from decimal import Decimal
 
 import pytest
+
 from sala_llena.dominio.apartados import Tipo
+from sala_llena.dominio.lugares import LugarGuardado
 from sala_llena.dominio.ventas import (
     VentaEnConflicto,
     VentaInvalida,
@@ -11,8 +13,6 @@ from sala_llena.dominio.ventas import (
     elegir_numerados,
     precio_de_venta,
 )
-
-from sala_llena.dominio.lugares import LugarGuardado
 
 NO_EXISTE = "Un lugar que elegiste ya no existe. Recarga la página."
 CANTIDAD = "Escribe una cantidad de lugares, de 1 a 1,000."

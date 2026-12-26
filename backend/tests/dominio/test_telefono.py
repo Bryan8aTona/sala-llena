@@ -1,6 +1,7 @@
 """RN-16: el teléfono se normaliza a 10 dígitos."""
 
 import pytest
+
 from sala_llena.dominio.telefono import TelefonoInvalido, normalizar_telefono
 
 

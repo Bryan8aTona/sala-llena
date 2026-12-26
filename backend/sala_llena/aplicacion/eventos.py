@@ -112,7 +112,7 @@ def editar_evento(cuenta: Cuenta, evento_id: int, cambios: Mapping[str, Any]) ->
     resultante completa contra lo guardado. Con el evento bloqueado (ADR 0004), dos ediciones
     simultáneas se ordenan y cada una valida contra lo que dejó la anterior."""
     with transaction.atomic():
-        evento = _bloqueado(cuenta, evento_id)
+        evento = evento_bloqueado(cuenta, evento_id)
         propios = {campo: cambios[campo] for campo in CAMPOS_EDITABLES if campo in cambios}
         actual = ConfiguracionEvento(
             **{campo: getattr(evento, campo) for campo in _CAMPOS_DE_CONFIGURACION}
@@ -125,7 +125,7 @@ def editar_evento(cuenta: Cuenta, evento_id: int, cambios: Mapping[str, Any]) ->
         return evento
 
 
-def _bloqueado(cuenta: Cuenta, evento_id: int) -> Evento:
+def evento_bloqueado(cuenta: Cuenta, evento_id: int) -> Evento:
     """El evento de la cuenta con su fila bloqueada (ADR 0004). Va dentro de `transaction.atomic`."""
     try:
         return Evento.objects.de_cuenta(cuenta).select_for_update().get(pk=evento_id)
@@ -145,7 +145,7 @@ def publicar_evento(cuenta: Cuenta, evento_id: int) -> Evento:
     `NoSePuedePublicar` sin escribir. Publicar lo ya publicado no cambia nada. Un evento en pausa
     se reanuda (`TransicionInvalida`)."""
     with transaction.atomic():
-        evento = _bloqueado(cuenta, evento_id)
+        evento = evento_bloqueado(cuenta, evento_id)
         estado = Estado(evento.estado)
         nuevo = reglas.transicion(estado, Accion.PUBLICAR)
         if estado == Estado.BORRADOR:
@@ -166,7 +166,7 @@ def publicar_evento(cuenta: Cuenta, evento_id: int) -> Evento:
 def pausar_evento(cuenta: Cuenta, evento_id: int) -> Evento:
     """RN-4: de publicado a pausado; los apartados existentes no se tocan."""
     with transaction.atomic():
-        evento = _bloqueado(cuenta, evento_id)
+        evento = evento_bloqueado(cuenta, evento_id)
         _cambiar_estado(evento, Accion.PAUSAR)
         return evento
 
@@ -174,7 +174,7 @@ def pausar_evento(cuenta: Cuenta, evento_id: int) -> Evento:
 def reanudar_evento(cuenta: Cuenta, evento_id: int) -> Evento:
     """RN-4: de pausado a publicado."""
     with transaction.atomic():
-        evento = _bloqueado(cuenta, evento_id)
+        evento = evento_bloqueado(cuenta, evento_id)
         _cambiar_estado(evento, Accion.REANUDAR)
         return evento
 
@@ -183,7 +183,7 @@ def cerrar_apartados(cuenta: Cuenta, evento_id: int, ahora: datetime) -> Evento:
     """RN-5: fija el cierre en `ahora` si los apartados siguen abiertos por fecha. Solo con el
     evento publicado o en pausa."""
     with transaction.atomic():
-        evento = _bloqueado(cuenta, evento_id)
+        evento = evento_bloqueado(cuenta, evento_id)
         cierre = reglas.cierre_al_cerrar(
             Estado(evento.estado), evento.inicio, evento.cierre_apartados, ahora
         )

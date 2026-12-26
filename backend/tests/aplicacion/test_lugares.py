@@ -1,8 +1,9 @@
 """Casos de uso de lugares: ver y configurar (RN-1, RN-8, RN-9, RN-10, RN-11, RN-12, RNF-7).
 
-La ocupación real llega en #19: aquí se sustituye `ocupacion_de`.
+Unas pruebas sustituyen `ocupacion_de`; las del final usan ventas reales.
 """
 
+import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -26,9 +27,11 @@ from sala_llena.aplicacion.lugares import (
     configurar_lugares,
     obtener_lugares,
 )
+from sala_llena.aplicacion.ventas import PedidoVenta, Venta, anular_venta, registrar_venta
 from sala_llena.datos.cuentas import Cuenta
 from sala_llena.datos.eventos import Evento
 from sala_llena.datos.lugares import Lugar
+from sala_llena.dominio.apartados import Tipo
 from sala_llena.dominio.lugares import LugaresInvalidos, LugarPedido, Modalidad, Ocupacion
 
 pytestmark = pytest.mark.django_db
@@ -351,3 +354,85 @@ def test_cambiar_a_general_en_un_evento_publicado_se_permite(cuenta_a: Cuenta) -
 
     assert estado.modalidad == Modalidad.GENERAL
     assert estado.cupo == 10
+
+
+# --- Con ventas reales (RN-8, RN-11) ------------------------------------------------------------
+
+
+def vender(cuenta: Cuenta, evento: Evento, *lugares: int, cantidad: int | None = None) -> Venta:
+    pedido_venta = PedidoVenta(
+        uuid.uuid4(), Tipo.EFECTIVO, "Luz", lugares=list(lugares), cantidad=cantidad
+    )
+    venta, _ = registrar_venta(cuenta, evento.pk, pedido_venta, AHORA)
+    return venta
+
+
+def test_la_modalidad_queda_fija_desde_la_primera_venta(cuenta_a: Cuenta) -> None:  # RN-8
+    evento = evento_de(cuenta_a)
+    configurar_lugares(cuenta_a, evento.pk, numerada(pedido("A1", 0)), AHORA)
+    venta = vender(cuenta_a, evento, ids(evento)["A1"])
+
+    for anulada in (False, True):
+        if anulada:
+            anular_venta(cuenta_a, evento.pk, venta.id, AHORA)
+        with pytest.raises(LugaresInvalidos) as excinfo:
+            configurar_lugares(cuenta_a, evento.pk, PedidoGeneral(10), AHORA)
+        assert list(excinfo.value.errores) == ["modalidad"]
+        assert obtener_lugares(cuenta_a, evento.pk, AHORA).modalidad_editable is False
+
+
+def test_un_lugar_vendido_no_se_quita_ni_se_renombra_ni_se_mueve(cuenta_a: Cuenta) -> None:  # RN-11
+    evento = evento_de(cuenta_a)
+    configurar_lugares(cuenta_a, evento.pk, numerada(pedido("A1", 0), pedido("A2", 1)), AHORA)
+    a1, a2 = ids(evento)["A1"], ids(evento)["A2"]
+    venta = vender(cuenta_a, evento, a1)
+    antes = todo(evento)
+
+    for pedidos, errores in [
+        (
+            [pedido("A2", 1, id=a2)],
+            {"lugares_quitados": ["No puedes quitar lugares ocupados: A1."]},
+        ),
+        (
+            [pedido("Z", 0, id=a1), pedido("A2", 1, id=a2)],
+            {"lugares": [{"etiqueta": ["No puedes cambiar la etiqueta de un lugar ocupado."]}, {}]},
+        ),
+        (
+            [pedido("A1", 3, id=a1), pedido("A2", 1, id=a2)],
+            {"lugares": [{"celda": ["No puedes mover un lugar ocupado."]}, {}]},
+        ),
+    ]:
+        with pytest.raises(LugaresInvalidos) as excinfo:
+            configurar_lugares(cuenta_a, evento.pk, numerada(*pedidos), AHORA)
+        assert excinfo.value.errores == errores
+        assert todo(evento) == antes
+
+    estado = configurar_lugares(
+        cuenta_a,
+        evento.pk,
+        numerada(pedido("A1", 0, id=a1, precio="300"), pedido("A2", 1, id=a2)),
+        AHORA,
+    )
+    assert [(x.etiqueta, x.ocupado, x.precio) for x in estado.lugares] == [
+        ("A1", True, Decimal("300.00")),
+        ("A2", False, None),
+    ]
+
+    anular_venta(cuenta_a, evento.pk, venta.id, AHORA)
+    configurar_lugares(cuenta_a, evento.pk, numerada(pedido("A2", 1, id=a2)), AHORA)
+    assert set(ids(evento)) == {"A2"}
+
+
+def test_el_cupo_no_baja_de_los_vendidos(cuenta_a: Cuenta) -> None:  # RN-11
+    evento = evento_de(cuenta_a)
+    configurar_lugares(cuenta_a, evento.pk, PedidoGeneral(4), AHORA)
+    venta = vender(cuenta_a, evento, cantidad=2)
+
+    with pytest.raises(LugaresInvalidos) as excinfo:
+        configurar_lugares(cuenta_a, evento.pk, PedidoGeneral(1), AHORA)
+    assert excinfo.value.errores == {
+        "cupo": ["El cupo no puede ser menor que los 2 lugares ocupados."]
+    }
+
+    anular_venta(cuenta_a, evento.pk, venta.id, AHORA)
+    assert configurar_lugares(cuenta_a, evento.pk, PedidoGeneral(1), AHORA).cupo == 1

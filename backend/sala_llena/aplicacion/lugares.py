@@ -7,7 +7,8 @@ from decimal import Decimal
 
 from django.db import models, transaction
 
-from sala_llena.aplicacion.eventos import EventoNoEncontrado
+from sala_llena.aplicacion.eventos import EventoNoEncontrado, evento_bloqueado
+from sala_llena.aplicacion.vencimientos import vencer_pendientes
 from sala_llena.datos.cuentas import Cuenta
 from sala_llena.datos.eventos import Evento
 from sala_llena.datos.lugares import Lugar
@@ -78,10 +79,8 @@ def configurar_lugares(
 
     RN-4, RN-9: con el evento publicado o en pausa, una cuadrícula sin lugares se rechaza."""
     with transaction.atomic():
-        try:
-            evento = Evento.objects.de_cuenta(cuenta).select_for_update().get(pk=evento_id)
-        except Evento.DoesNotExist as error:
-            raise EventoNoEncontrado from error
+        evento = evento_bloqueado(cuenta, evento_id)
+        vencer_pendientes(evento, ahora)
         if (
             exige_requisitos(Estado(evento.estado))
             and isinstance(pedido, PedidoNumerada)

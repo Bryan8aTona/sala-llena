@@ -8,11 +8,11 @@ from typing import Any
 
 import pytest
 from django.db import IntegrityError, transaction
-from sala_llena.datos.apartados import Apartado, Asignacion
-from sala_llena.datos.historial import RegistroHistorial
 
+from sala_llena.datos.apartados import Apartado, Asignacion
 from sala_llena.datos.cuentas import Cuenta
 from sala_llena.datos.eventos import Evento
+from sala_llena.datos.historial import RegistroHistorial
 from sala_llena.datos.lugares import Lugar
 
 pytestmark = pytest.mark.django_db
