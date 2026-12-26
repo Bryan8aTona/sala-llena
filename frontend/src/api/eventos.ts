@@ -13,19 +13,21 @@ export type AccionEvento = "publicar" | "pausar" | "reanudar" | "cerrar";
 export const claveEventos = ["eventos"] as const;
 export const claveEvento = (id: number) => ["eventos", id] as const;
 
+const consultaEventos = {
+  queryKey: claveEventos,
+  queryFn: () =>
+    conRed(async (): Promise<Evento[]> => {
+      const { data, error, response } = await cliente.GET("/api/admin/eventos/");
+      if (!data) {
+        throw new ErrorApi(response.status, mensajeDeError(response.status, error));
+      }
+      return data;
+    }),
+};
+
 /** Mis eventos, en el orden que da el servidor. */
 export function useEventos() {
-  return useQuery({
-    queryKey: claveEventos,
-    queryFn: () =>
-      conRed(async (): Promise<Evento[]> => {
-        const { data, error, response } = await cliente.GET("/api/admin/eventos/");
-        if (!data) {
-          throw new ErrorApi(response.status, mensajeDeError(response.status, error));
-        }
-        return data;
-      }),
-  });
+  return useQuery(consultaEventos);
 }
 
 const consultaEvento = (id: number) => ({
@@ -76,6 +78,23 @@ export function useCrearEvento() {
     enviar: async (datos) =>
       eventoGuardado(await cliente.POST("/api/admin/eventos/", { body: datos })),
     destino: (evento) => claveEvento(evento.id),
+    relacionadas: [claveEventos],
+  });
+}
+
+/** Propia: con `claveEventos`, «Crear evento» tomaría el duplicado como suyo y lo abriría. */
+export const claveDuplicar = ["eventos", "duplicar"] as const;
+
+/** Duplica el evento con ese `id` (RN-6) y responde el borrador nuevo. */
+export function useDuplicarEvento() {
+  return useGuardar<Evento, number>({
+    clave: claveDuplicar,
+    enviar: async (id) =>
+      eventoGuardado(
+        await cliente.POST("/api/admin/eventos/{id}/duplicar/", { params: { path: { id } } }),
+      ),
+    destino: (evento) => claveEvento(evento.id),
+    releer: consultaEventos,
     relacionadas: [claveEventos],
   });
 }

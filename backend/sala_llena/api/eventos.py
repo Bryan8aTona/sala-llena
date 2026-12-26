@@ -1,5 +1,5 @@
-"""`/api/admin/eventos/`: listar, crear, ver y editar eventos, y publicar, pausar, reanudar y
-cerrar apartados (specs 0002 y 0005; RN-1, RN-4, RN-5, RNF-10).
+"""`/api/admin/eventos/`: listar, crear, ver y editar eventos, y publicar, pausar, reanudar,
+cerrar apartados y duplicar (specs 0002, 0005 y 0008; RN-1, RN-4, RN-5, RN-6, RNF-10).
 
 Los serializers validan la forma (tipo, longitud, obligatorio); las reglas (precio ≥ 0, rangos,
 cierre ≤ inicio) las valida el dominio. Los mensajes se declaran aquí porque DRF trata de usted.
@@ -19,6 +19,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from sala_llena.api.sesion import ErrorSerializer
+from sala_llena.aplicacion.duplicar import duplicar_evento
 from sala_llena.aplicacion.eventos import (
     EventoNoEncontrado,
     apartados_abiertos,
@@ -396,3 +397,24 @@ class VistaCerrar(_VistaAccion):
 
     def ejecutar(self, cuenta: Cuenta, evento_id: int, ahora: datetime) -> Evento:
         return cerrar_apartados(cuenta, evento_id, ahora)
+
+
+# Aparte de `_VistaAccion`: crea otro evento en vez de cambiar el estado de este.
+class VistaDuplicar(APIView):
+    @extend_schema(
+        summary="Duplicar un evento",
+        request=None,
+        responses={
+            201: EventoSerializer,
+            401: ErrorSerializer,
+            403: ErrorSerializer,
+            404: ErrorSerializer,
+        },
+    )
+    def post(self, request: Request, pk: int) -> Response:
+        try:
+            evento = duplicar_evento(_cuenta(request), pk)
+        except EventoNoEncontrado as error:
+            raise NotFound from error
+        cuerpo = EventoSerializer(evento, context={"ahora": timezone.now()}).data
+        return Response(cuerpo, status=status.HTTP_201_CREATED)

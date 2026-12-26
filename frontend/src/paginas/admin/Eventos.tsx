@@ -1,12 +1,21 @@
-import { Link } from "react-router";
-import { useEventos } from "../../api/eventos";
+import { useEffect, useRef } from "react";
+import { Link, useNavigate } from "react-router";
+import type { ErrorApi } from "../../api/errores";
+import { claveDuplicar, type Evento, useDuplicarEvento, useEventos } from "../../api/eventos";
+import { esDudoso, useAviso, useGuardadoPrevio } from "../../api/guardado";
+import { type Motivo, useSinActualizar } from "../../api/lectura";
 import { EstadoEvento } from "../../componentes/EstadoEvento";
 import { formatearFecha, formatearMonto } from "../../lib/formato";
 import estilos from "./Eventos.module.css";
 
+/** Lo que se sabe de un duplicado enviado en una visita anterior a la lista. */
+type Previo = ReturnType<typeof useGuardadoPrevio<Evento>>;
+
 /** La lista de eventos de la cuenta, con su estado y sus fechas en hora de Ciudad de México. */
 export function Eventos() {
   const eventos = useEventos();
+  const sinActualizar = useSinActualizar(eventos);
+  const previo = useGuardadoPrevio<Evento>(claveDuplicar);
 
   return (
     <section className={estilos.seccion}>
@@ -21,8 +30,67 @@ export function Eventos() {
       )}
       {eventos.data?.length === 0 && <p>Aún no tienes eventos.</p>}
       {eventos.data && eventos.data.length > 0 && (
-        <ul className={estilos.lista}>
-          {eventos.data.map((evento) => (
+        <Lista eventos={eventos.data} sinActualizar={sinActualizar} previo={previo} />
+      )}
+    </section>
+  );
+}
+
+function mensajeDeFallo(error: ErrorApi | undefined, sinActualizar: Motivo | undefined): string {
+  if (error && !esDudoso(error)) {
+    return error.message;
+  }
+  if (sinActualizar === "sin-conexion") {
+    return "No hay conexión. Cuando vuelva, revisa si ya hay un borrador nuevo antes de intentarlo otra vez.";
+  }
+  if (sinActualizar === "error") {
+    return "No pudimos confirmar si se duplicó ni actualizar tus eventos. Recarga la página antes de intentarlo otra vez.";
+  }
+  return "No pudimos confirmar si se duplicó. Busca un borrador nuevo sin fecha en tus eventos antes de intentarlo otra vez.";
+}
+
+type PropsLista = { eventos: Evento[]; sinActualizar?: Motivo; previo: Previo };
+
+/** Se monta con la lista ya leída: un fallo anterior no cuenta como avisado mientras carga. */
+function Lista({ eventos, sinActualizar, previo }: PropsLista) {
+  const duplicar = useDuplicarEvento();
+  const navegar = useNavigate();
+  const falloPrevio = useAviso(previo.avisar);
+  const ocupado = duplicar.isPending || previo.estado === "pending";
+
+  function ejecutar(id: number) {
+    duplicar.mutate(id, {
+      // Solo llega si la persona sigue en la lista.
+      onSuccess: (nuevo) => navegar(`/admin/eventos/${nuevo.id}`, { state: { duplicado: true } }),
+    });
+  }
+
+  return (
+    <>
+      {/* Lo de una visita anterior deja de contar al duplicar otra vez. */}
+      {duplicar.isIdle && previo.estado === "pending" && <p role="status">Duplicando tu evento…</p>}
+      {duplicar.isIdle && falloPrevio && (
+        <p className={estilos.error} role="alert">
+          {mensajeDeFallo(previo.error, sinActualizar)}
+        </p>
+      )}
+      {duplicar.isIdle && previo.datos && (
+        <div className={estilos.aviso} role="status">
+          <span>Duplicamos {previo.datos.nombre}.</span>
+          <Link
+            className="enlace-tactil"
+            to={`/admin/eventos/${previo.datos.id}`}
+            state={{ duplicado: true }}
+          >
+            Abrir el duplicado
+          </Link>
+        </div>
+      )}
+      <ul className={estilos.lista}>
+        {eventos.map((evento) => {
+          const esEste = duplicar.variables === evento.id;
+          const texto = esEste && duplicar.isPending ? "Duplicando…" : "Duplicar";
+          return (
             <li className={estilos.tarjeta} key={evento.id}>
               <Link className={estilos.nombre} to={`/admin/eventos/${evento.id}`}>
                 {evento.nombre}
@@ -42,10 +110,34 @@ export function Eventos() {
                 <dt>Precio</dt>
                 <dd>{formatearMonto(evento.precio_base)}</dd>
               </dl>
+              {esEste && duplicar.error && (
+                <Fallo mensaje={mensajeDeFallo(duplicar.error, sinActualizar)} />
+              )}
+              <button
+                className={estilos.boton}
+                type="button"
+                aria-label={`${texto} ${evento.nombre}`}
+                disabled={ocupado}
+                onClick={() => ejecutar(evento.id)}
+              >
+                {texto}
+              </button>
             </li>
-          ))}
-        </ul>
-      )}
-    </section>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+/** Toma el foco: al releer, el borrador nuevo puede entrar arriba y sacar la tarjeta de la vista. */
+function Fallo({ mensaje }: { mensaje: string }) {
+  const caja = useRef<HTMLParagraphElement>(null);
+  useEffect(() => caja.current?.focus(), []);
+
+  return (
+    <p className={estilos.error} role="alert" tabIndex={-1} ref={caja}>
+      {mensaje}
+    </p>
   );
 }

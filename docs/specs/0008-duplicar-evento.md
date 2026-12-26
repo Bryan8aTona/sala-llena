@@ -70,7 +70,7 @@ El número de consultas es fijo, sin importar cuántos lugares o gastos haya.
 - Cada tarjeta tiene un botón «Duplicar», cuyo nombre accesible incluye el evento («Duplicar Función de marzo»).
 - Mientras duplica, el botón tocado dice «Duplicando…» y todos los «Duplicar» quedan bloqueados.
 - Con el 201 abre `/admin/eventos/<nuevo>`.
-- Si falla, el mensaje sale en esa tarjeta, junto al botón:
+- Si falla, el mensaje sale en esa tarjeta, arriba del botón, y recibe el foco: al releer, el borrador nuevo puede entrar más arriba y sacar la tarjeta de la vista.
 
 | Caso | Mensaje |
 | --- | --- |
@@ -82,7 +82,8 @@ El número de consultas es fijo, sin importar cuántos lugares o gastos haya.
 - Tras un fallo dudoso, los botones siguen bloqueados hasta que termina el intento de releer la lista.
 - Si la persona sale y vuelve a la lista:
   - Con el duplicado en curso: «Duplicando tu evento…» arriba de la lista y los botones bloqueados. Al terminar no la mueve de pantalla: dice «Duplicamos Función de marzo.» con el enlace «Abrir el duplicado».
-  - Si falló sin que lo viera: el mensaje de la tabla sale arriba de la lista.
+  - Si falló sin que lo viera: el mensaje de la tabla sale arriba de la lista, una vez que la lista cargó. Si la sesión caducó entretanto, su error ya se borró y se trata como dudoso.
+  - «Abrir el duplicado» también lleva al aviso del detalle.
 
 **Detalle (`EventoDetalle.tsx`)**
 - Al llegar desde «Duplicar» (estado de navegación) y sin fecha de inicio, muestra arriba «Este es tu evento duplicado. Ponle fecha de inicio y revisa sus datos antes de publicarlo.». Hace falta porque el nombre es idéntico al del original.
@@ -97,6 +98,7 @@ El número de consultas es fijo, sin importar cuántos lugares o gastos haya.
   - `useDuplicarEvento()` con `useGuardar`: recibe el `id` del original; `destino` es `claveEvento` del nuevo; `releer` y `relacionadas`, la lista.
   - Clave de guardado propia, `["eventos", "duplicar"]`: con `claveEventos`, «Crear evento» tomaría el duplicado como suyo y lo abriría.
   - La consulta de la lista se separa en `consultaEventos` para usarla en `releer`.
+- `frontend/src/api/guardado.ts`: `useGuardadoPrevio` devuelve también el `error` del fallo, y se exporta `esDudoso` (red o 5xx).
 - `frontend/src/paginas/admin/Eventos.tsx`, `Eventos.module.css` y `EventoDetalle.tsx`: lo descrito, con `useSinActualizar` para saber si la lista se releyó.
 - `frontend/src/api/openapi.yaml` y `esquema.d.ts`: regenerados con `bash scripts/contrato`.
 - Docs:

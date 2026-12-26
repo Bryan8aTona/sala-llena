@@ -171,6 +171,23 @@ def _guardado_con_gastos(evento: Evento) -> tuple[Any, ...]:
     )
 
 
+def _con_lugares_y_gasto_de(cuenta: Cuenta) -> Evento:
+    """Con todo lo que `duplicar` copia."""
+    evento, _ = _con_gasto_de(cuenta)
+    configurar_lugares(cuenta, evento.pk, PedidoGeneral(3), datetime.now(UTC))
+    return evento
+
+
+def _guardado_para_duplicar(evento: Evento) -> tuple[Any, ...]:
+    """Lo del evento y los totales de cada tabla: una copia creada antes del 404 se vería."""
+    modelos = (Evento, Lugar, Gasto, RegistroHistorial)
+    return (
+        _guardado_con_lugares(evento),
+        _guardado_con_gastos(evento),
+        *(modelo.objects.count() for modelo in modelos),
+    )
+
+
 def _datos_cobro_de(cuenta: Cuenta) -> DatosCobro:
     return guardar_datos_cobro(
         cuenta,
@@ -269,6 +286,14 @@ AISLADAS: dict[str, Caso] = {
     "admin-evento-pausar": _accion_aislada(_publicado_de),
     "admin-evento-reanudar": _accion_aislada(_pausado_de),
     "admin-evento-cerrar": _accion_aislada(_publicado_de),
+    "admin-evento-duplicar": Caso(
+        tipo="detalle",
+        metodos=("POST",),
+        crear=_con_lugares_y_gasto_de,
+        argumentos=lambda evento: {"pk": evento.pk},
+        argumentos_inexistentes={"pk": 999_999_999},
+        estado=_guardado_para_duplicar,
+    ),
     # B aún no tiene datos: su GET da 404; su PUT crea los suyos y no toca los de A.
     "admin-datos-cobro": Caso(
         tipo="singular",

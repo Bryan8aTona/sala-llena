@@ -1,5 +1,5 @@
-"""Casos de uso de lugares: ver y configurar (RN-8, RN-9, RN-10, RN-11 y RN-12). Toda consulta
-pasa por `de_cuenta` (ADR 0008)."""
+"""Casos de uso de lugares: ver y configurar (RN-8, RN-9, RN-10, RN-11 y RN-12) y copiarlos
+al duplicar (RN-6). Toda consulta pasa por `de_cuenta` (ADR 0008)."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -109,6 +109,22 @@ def configurar_lugares(
         _aplicar(cuenta, evento, activos, plan)
         evento.save(update_fields=["modalidad", "filas", "columnas"])
         return _estado(cuenta, evento, ahora)
+
+
+def copiar_lugares(cuenta: Cuenta, origen: Evento, destino: Evento) -> None:
+    """RN-6: los lugares activos de `origen`, en filas nuevas de `destino` y en el orden en que se
+    crearon. Va dentro de la transacción que bloqueó a `origen` (ADR 0004)."""
+    Lugar.objects.bulk_create(
+        Lugar(
+            evento=destino,
+            etiqueta=lugar.etiqueta,
+            etiqueta_normalizada=lugar.etiqueta_normalizada,
+            fila=lugar.fila,
+            columna=lugar.columna,
+            precio=lugar.precio,
+        )
+        for lugar in _activos(cuenta, origen).order_by("id")
+    )
 
 
 def _activos(cuenta: Cuenta, evento: Evento) -> models.QuerySet[Lugar]:

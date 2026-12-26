@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useParams } from "react-router";
 import {
   type AccionEvento,
   claveEvento,
@@ -56,8 +56,12 @@ function Contenido({ evento, avisar }: { evento: Evento; avisar?: () => void }) 
   const [guardado, setGuardado] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [sinConfirmar, setSinConfirmar] = useState(useAviso(avisar));
+  // Lo dice «Duplicar» al navegar; con fecha ya puesta no hace falta.
+  const llegada = useLocation().state as { duplicado?: boolean } | null;
+  const [reciente, setReciente] = useState(llegada?.duplicado === true && !evento.inicio);
 
   function ejecutar(nombre: AccionEvento) {
+    setReciente(false);
     setAviso(null);
     setSinConfirmar(false);
     accion.mutate(nombre, {
@@ -88,6 +92,7 @@ function Contenido({ evento, avisar }: { evento: Evento; avisar?: () => void }) 
 
   return (
     <section className={estilos.pagina}>
+      {reciente && <AvisoDuplicado />}
       <h1>{evento.nombre}</h1>
       <p>
         <EstadoEvento evento={evento} />
@@ -156,11 +161,13 @@ function Contenido({ evento, avisar }: { evento: Evento; avisar?: () => void }) 
         error={editar.error}
         guardado={guardado}
         onCambio={() => {
+          setReciente(false);
           setGuardado(false);
           setAviso(null);
           accion.reset();
         }}
         onGuardar={(cuerpo) => {
+          setReciente(false);
           setGuardado(false);
           setAviso(null);
           setSinConfirmar(false);
@@ -169,5 +176,18 @@ function Contenido({ evento, avisar }: { evento: Evento; avisar?: () => void }) 
         }}
       />
     </section>
+  );
+}
+
+/** El nombre es el del original: esto dice cuál se está viendo. Toma el foco, así queda a la vista
+ * aunque la lista estuviera desplazada, y los lectores de pantalla lo leen. */
+function AvisoDuplicado() {
+  const caja = useRef<HTMLParagraphElement>(null);
+  useEffect(() => caja.current?.focus(), []);
+
+  return (
+    <p className={estilos.aviso} role="status" tabIndex={-1} ref={caja}>
+      Este es tu evento duplicado. Ponle fecha de inicio y revisa sus datos antes de publicarlo.
+    </p>
   );
 }

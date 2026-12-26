@@ -2,6 +2,7 @@
 (ADR 0004)."""
 
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -12,9 +13,16 @@ from typing import Any
 import pytest
 from django.db import connection
 
+from sala_llena.aplicacion import duplicar as casos_de_duplicar
+from sala_llena.aplicacion.duplicar import duplicar_evento
 from sala_llena.aplicacion.eventos import crear_evento
 from sala_llena.aplicacion.gastos import agregar_gasto
-from sala_llena.aplicacion.lugares import PedidoGeneral, PedidoNumerada, configurar_lugares
+from sala_llena.aplicacion.lugares import (
+    PedidoGeneral,
+    PedidoNumerada,
+    configurar_lugares,
+    copiar_lugares,
+)
 from sala_llena.aplicacion.ventas import PedidoVenta, Venta, registrar_venta
 from sala_llena.datos.apartados import Apartado, Asignacion
 from sala_llena.datos.cuentas import Cuenta
@@ -155,3 +163,38 @@ def test_vender_un_lugar_mientras_se_quita(cuenta: Cuenta, vuelta: int) -> None:
     else:
         assert not isinstance(quitar, Exception), quitar
         assert vendidos == 0
+
+
+def test_duplicar_mientras_cambia_la_cuadricula_no_la_mezcla(  # RN-6
+    cuenta: Cuenta, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    evento, _, _ = numerada(cuenta)
+    otra = PedidoNumerada(2, 3, [LugarPedido(None, 1, c, f"B{c + 1}", None) for c in range(3)])
+    copiando = threading.Event()
+
+    def copiar_despacio(*args: Any) -> None:
+        copiando.set()
+        time.sleep(0.5)  # sin el bloqueo del evento, el cambio entraría aquí
+        copiar_lugares(*args)
+
+    monkeypatch.setattr(casos_de_duplicar, "copiar_lugares", copiar_despacio)
+
+    def en_su_conexion(tarea: Callable[[], Any]) -> Any:
+        try:
+            return tarea()
+        finally:
+            connection.close()
+
+    def cambiar() -> None:
+        assert copiando.wait(timeout=10)
+        configurar_lugares(cuenta, evento.pk, otra, AHORA)
+
+    with ThreadPoolExecutor(2) as ejecutor:
+        duplicado = ejecutor.submit(en_su_conexion, lambda: duplicar_evento(cuenta, evento.pk))
+        cambio = ejecutor.submit(en_su_conexion, cambiar)
+        nuevo = duplicado.result(timeout=20)
+        cambio.result(timeout=20)
+
+    etiquetas = Lugar.objects.filter(evento=nuevo).activos().order_by("id")
+    assert (nuevo.filas, nuevo.columnas) == (1, 2)
+    assert list(etiquetas.values_list("etiqueta", flat=True)) == ["A1", "A2"]

@@ -1,5 +1,5 @@
 """API de eventos: listar, crear, ver, editar y cambiar de estado (specs 0002 y 0005; RN-1, RN-3,
-RN-4, RN-5, RN-9, RN-12, RN-15, RN-20, RN-21, RNF-9, RNF-10)."""
+RN-4, RN-5, RN-6, RN-9, RN-12, RN-15, RN-20, RN-21, RNF-9, RNF-10)."""
 
 import json
 import re
@@ -702,6 +702,8 @@ COBRO = {
     "instrucciones": "",
 }
 ACCIONES = ("publicar", "pausar", "reanudar", "cerrar")
+# Todo `POST` sin cuerpo sobre un evento comparte sesión, CSRF, 404 y 405.
+POST_SIN_CUERPO = (*ACCIONES, "duplicar")
 M_PUBLICA_PRIMERO = "Publica el evento primero."
 M_EN_PAUSA = "El evento está en pausa. Reanúdalo para abrir los apartados."
 
@@ -725,14 +727,14 @@ def publicado(sesion: Sesion) -> dict[str, Any]:
     return evento
 
 
-@pytest.mark.parametrize("nombre", ACCIONES)
+@pytest.mark.parametrize("nombre", POST_SIN_CUERPO)
 def test_las_acciones_sin_sesion_responden_401(nombre: str) -> None:  # RN-1
     respuesta = APIClient(enforce_csrf_checks=True).post(f"{RUTA}1/{nombre}/")
 
     assert respuesta.status_code == 401
 
 
-@pytest.mark.parametrize("nombre", ACCIONES)
+@pytest.mark.parametrize("nombre", POST_SIN_CUERPO)
 def test_las_acciones_sin_token_csrf_responden_403(
     ana: Sesion, cuenta_a: Cuenta, cliente_de: Any, nombre: str
 ) -> None:
@@ -745,12 +747,12 @@ def test_las_acciones_sin_token_csrf_responden_403(
     assert respuesta.json() == {"detail": MENSAJE_CSRF}
 
 
-@pytest.mark.parametrize("nombre", ACCIONES)
+@pytest.mark.parametrize("nombre", POST_SIN_CUERPO)
 def test_las_acciones_con_un_id_inexistente_responden_404(ana: Sesion, nombre: str) -> None:
     assert ana.post(f"{RUTA}999999999/{nombre}/", None).status_code == 404
 
 
-@pytest.mark.parametrize("nombre", ACCIONES)
+@pytest.mark.parametrize("nombre", POST_SIN_CUERPO)
 @pytest.mark.parametrize("metodo", ["GET", "PUT", "PATCH", "DELETE"])
 def test_las_acciones_solo_aceptan_post(ana: Sesion, nombre: str, metodo: str) -> None:
     evento = crear(ana)
@@ -943,3 +945,46 @@ def test_apartados_abiertos_es_de_solo_lectura(ana: Sesion) -> None:  # RN-4
 
     assert respuesta.status_code == 201
     assert respuesta.json()["apartados_abiertos"] is False
+
+
+# --- Duplicar (spec 0008) ------------------------------------------------------------------------
+
+
+def test_duplicar_responde_201_con_el_borrador_nuevo(ana: Sesion) -> None:  # RN-6
+    original = publicado(ana)
+
+    respuesta = accion(ana, original, "duplicar")
+
+    assert respuesta.status_code == 201
+    nuevo = respuesta.json()
+    assert set(nuevo) == CAMPOS
+    assert nuevo["id"] != original["id"]
+    assert nuevo["slug_publico"] != original["slug_publico"]
+    assert (nuevo["estado"], nuevo["inicio"], nuevo["cierre_apartados"]) == ("borrador", None, None)
+    assert (nuevo["nombre"], nuevo["modalidad"]) == (original["nombre"], "general")
+    assert nuevo["apartados_abiertos"] is False
+    assert ana.get(ruta(nuevo)).json() == nuevo
+
+
+def test_duplicar_ignora_el_cuerpo(ana: Sesion) -> None:  # RN-6
+    original = crear(ana)
+    cuerpo = {"nombre": "Otro", "estado": "publicado", "inicio": FUTURO}
+
+    respuesta = ana.post(f"{ruta(original)}duplicar/", cuerpo)
+
+    assert respuesta.status_code == 201
+    nuevo = respuesta.json()
+    assert (nuevo["nombre"], nuevo["estado"], nuevo["inicio"]) == (
+        "Función de marzo",
+        "borrador",
+        None,
+    )
+
+
+def test_cada_peticion_de_duplicar_crea_otro(ana: Sesion) -> None:  # RN-6
+    original = crear(ana)
+
+    ids = {accion(ana, original, "duplicar").json()["id"] for _ in range(2)}
+
+    assert len(ids) == 2
+    assert len(ana.get(RUTA).json()) == 3
