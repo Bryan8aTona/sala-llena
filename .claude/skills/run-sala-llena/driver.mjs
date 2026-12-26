@@ -113,6 +113,12 @@ function leerRetencion(resto) {
   return { metodo: metodo.toUpperCase(), ruta, sobran };
 }
 
+/** Si alguna petición podría coincidir con las dos rutas. */
+function seTraslapan(una, otra) {
+  const [a, b] = [una.split("/"), otra.split("/")];
+  return a.length === b.length && a.every((s, i) => s === b[i] || `${s}${b[i]}`.includes("*"));
+}
+
 async function conectar() {
   const puerto = await hasta("el puerto del navegador", () =>
     readFileSync(join(perfil, "DevToolsActivePort"), "utf8").split("\n")[0],
@@ -236,9 +242,13 @@ const comandos = {
   async retener(resto) {
     const { metodo, ruta, sobran } = leerRetencion(resto);
     if (sobran.length) throw new Error(`Sobra: ${sobran.join(" ")}`);
-    const clave = `${metodo} ${ruta}`;
-    // Reemplazarla dejaría sin soltar lo que ya esté retenido.
-    if (retenciones.has(clave)) throw new Error(`Ya se está reteniendo ${clave}`);
+    if (/[?#]/.test(ruta)) throw new Error("La ruta va sin consulta (?) ni fragmento (#)");
+    // Cada respuesta se guarda en una sola retención: con dos, `soltar` esperaría en la otra.
+    for (const otra of retenciones.values()) {
+      if (otra.metodo === metodo && seTraslapan(otra.ruta, ruta)) {
+        throw new Error(`Ya se está reteniendo ${metodo} ${otra.ruta}`);
+      }
+    }
     const patron = new RegExp(
       `^${ruta
         .split("*")
@@ -247,7 +257,7 @@ const comandos = {
     );
     // En la etapa de respuesta el servidor ya procesó la petición. Activarlo otra vez no estorba.
     await cdp("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Response" }] });
-    retenciones.set(clave, { metodo, patron, retenidas: [] });
+    retenciones.set(`${metodo} ${ruta}`, { metodo, ruta, patron, retenidas: [] });
   },
   async soltar(resto) {
     const { metodo, ruta, sobran } = leerRetencion(resto);
