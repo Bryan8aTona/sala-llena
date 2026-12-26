@@ -2,11 +2,13 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 import {
   type AccionEvento,
+  claveEvento,
   type Evento,
   useAccionEvento,
   useEditarEvento,
   useEvento,
 } from "../../api/eventos";
+import { useAviso, useGuardadoPrevio } from "../../api/guardado";
 import { EstadoEvento } from "../../componentes/EstadoEvento";
 import estilos from "./EventoDetalle.module.css";
 import { FormularioEvento } from "./FormularioEvento";
@@ -14,10 +16,20 @@ import { NoEncontrada } from "./MarcoAdmin";
 
 export function EventoDetalle() {
   const id = Number(useParams().id);
-  const evento = useEvento(id, Number.isInteger(id));
-
   if (!Number.isInteger(id)) {
     return <NoEncontrada />;
+  }
+  // Con `key`, nada de un evento pasa a otro.
+  return <Carga key={id} id={id} />;
+}
+
+function Carga({ id }: { id: number }) {
+  const evento = useEvento(id);
+  const previo = useGuardadoPrevio(claveEvento(id));
+
+  // Un formulario ahora saldría con lo anterior, y guardarlo revertiría el cambio.
+  if (previo.estado === "pending") {
+    return <p role="status">Guardando los cambios del evento…</p>;
   }
   if (evento.isPending) {
     return <p role="status">Cargando…</p>;
@@ -28,7 +40,7 @@ export function EventoDetalle() {
   if (evento.data === null) {
     return <NoEncontrada />;
   }
-  return <Contenido evento={evento.data} />;
+  return <Contenido evento={evento.data} avisar={previo.avisar} />;
 }
 
 const AVISOS: Record<AccionEvento, string> = {
@@ -38,14 +50,16 @@ const AVISOS: Record<AccionEvento, string> = {
   cerrar: "Cerraste los apartados.",
 };
 
-function Contenido({ evento }: { evento: Evento }) {
+function Contenido({ evento, avisar }: { evento: Evento; avisar?: () => void }) {
   const editar = useEditarEvento(evento.id);
   const accion = useAccionEvento(evento.id);
   const [guardado, setGuardado] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [sinConfirmar, setSinConfirmar] = useState(useAviso(avisar));
 
   function ejecutar(nombre: AccionEvento) {
     setAviso(null);
+    setSinConfirmar(false);
     accion.mutate(nombre, {
       onSuccess: (nuevo) => {
         // Si el cierre no se movió, los apartados ya estaban cerrados.
@@ -66,7 +80,7 @@ function Contenido({ evento }: { evento: Evento }) {
       className={estilos.boton}
       type="button"
       onClick={() => ejecutar(nombre)}
-      disabled={accion.isPending}
+      disabled={accion.isPending || editar.isPending}
     >
       {texto}
     </button>
@@ -78,6 +92,11 @@ function Contenido({ evento }: { evento: Evento }) {
       <p>
         <EstadoEvento evento={evento} />
       </p>
+      {sinConfirmar && (
+        <p className={estilos.error} role="alert">
+          No pudimos confirmar tus últimos cambios. Revisa los datos antes de guardar.
+        </p>
+      )}
       <Link className="enlace-tactil" to={`/admin/eventos/${evento.id}/lugares`}>
         Configurar lugares
       </Link>
@@ -127,6 +146,7 @@ function Contenido({ evento }: { evento: Evento }) {
       <FormularioEvento
         evento={evento}
         guardando={editar.isPending}
+        bloqueado={accion.isPending}
         error={editar.error}
         guardado={guardado}
         onCambio={() => {
@@ -137,6 +157,7 @@ function Contenido({ evento }: { evento: Evento }) {
         onGuardar={(cuerpo) => {
           setGuardado(false);
           setAviso(null);
+          setSinConfirmar(false);
           accion.reset();
           editar.mutate(cuerpo, { onSuccess: () => setGuardado(true) });
         }}

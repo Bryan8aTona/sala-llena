@@ -1,10 +1,11 @@
 import { type FormEvent, useEffect, useState } from "react";
 import {
+  claveDatosCobro,
   type DatosCobro as Datos,
   useDatosCobro,
-  useGuardadoPrevio,
   useGuardarDatosCobro,
 } from "../../api/cobro";
+import { useAviso, useGuardadoPrevio } from "../../api/guardado";
 import estilos from "./DatosCobro.module.css";
 
 type Campo = keyof Datos;
@@ -14,14 +15,14 @@ const VACIOS: Datos = { banco: "", titular: "", cuenta_o_clabe: "", instruccione
 /** Los datos de cobro de la cuenta: lo que verá quien compra después de apartar (RN-3). */
 export function DatosCobro() {
   const datos = useDatosCobro();
-  const previo = useGuardadoPrevio();
+  const previo = useGuardadoPrevio(claveDatosCobro);
 
   return (
     <section className={estilos.pagina}>
       <h1>Datos de cobro</h1>
       <p className={estilos.intro}>Quien compra los verá después de apartar.</p>
       {/* Un formulario ahora saldría con lo anterior, y guardarlo revertiría el cambio. */}
-      {previo === "pending" ? (
+      {previo.estado === "pending" ? (
         <p role="status">Guardando tus datos de cobro…</p>
       ) : (
         <>
@@ -30,7 +31,7 @@ export function DatosCobro() {
           {datos.isError && datos.data === undefined && <p role="alert">{datos.error.message}</p>}
           {/* Se monta con los datos ya cargados: sin efectos para copiarlos al formulario. */}
           {datos.data !== undefined && (
-            <Formulario inicial={datos.data ?? VACIOS} falloPrevio={previo === "error"} />
+            <Formulario inicial={datos.data ?? VACIOS} avisar={previo.avisar} />
           )}
         </>
       )}
@@ -38,7 +39,8 @@ export function DatosCobro() {
   );
 }
 
-function Formulario({ inicial, falloPrevio }: { inicial: Datos; falloPrevio: boolean }) {
+function Formulario({ inicial, avisar }: { inicial: Datos; avisar?: () => void }) {
+  const falloPrevio = useAviso(avisar);
   const guardar = useGuardarDatosCobro();
   const [valores, setValores] = useState<Datos>({
     banco: inicial.banco,
