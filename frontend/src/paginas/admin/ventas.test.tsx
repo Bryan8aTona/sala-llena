@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../../App";
@@ -143,6 +143,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   ponerCookieCsrf(null);
   alExpirarSesion(null);
+  onlineManager.setOnline(true);
 });
 
 function abrir(ruta = "/admin/eventos/7/ventas") {
@@ -155,6 +156,7 @@ function abrir(ruta = "/admin/eventos/7/ventas") {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return consultas;
 }
 
 const campo = (nombre: string | RegExp) => screen.getByLabelText(nombre) as HTMLInputElement;
@@ -193,6 +195,7 @@ test("RN-26: se llega desde el evento y vende los lugares elegidos en la cuadrí
   expect(screen.getByText(/K7Q-4R1/)).toBeDefined();
   expect(boton(/^A1, ocupado/).disabled).toBe(true);
   expect(campo("Nombre").value).toBe("");
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("RN-26: en entrada general vende una cantidad, también de cortesía", async () => {
@@ -572,7 +575,7 @@ test("RN-26: si la lista no se pudo leer, no da por anulada la registrada ni dej
   poner("Cantidad de lugares", "2");
   poner("Nombre", "Luz");
   registrar();
-  await screen.findByRole("alert");
+  await texto(/Algo salió mal/);
   await waitFor(() => expect(boton("Registrar venta").disabled).toBe(false));
   poner("Cantidad de lugares", "3");
   registrar();
@@ -643,4 +646,194 @@ test("la clave se genera también sin contexto seguro (HTTP en la red local)", a
   expect(s.enviado(0).clave).toMatch(
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
   );
+});
+
+/** Desde que se llama a `cortar`, las lecturas de esas rutas fallan hasta `volver`. */
+function lecturaQueFalla(...rutas: string[]) {
+  const base = globalThis.fetch;
+  let cortada = false;
+  vi.stubGlobal("fetch", async (entrada: Request) => {
+    if (cortada && entrada.method === "GET" && rutas.includes(new URL(entrada.url).pathname)) {
+      throw new TypeError("Failed to fetch");
+    }
+    return base(entrada);
+  });
+  return { cortar: () => (cortada = true), volver: () => (cortada = false) };
+}
+
+const SIN_LISTA =
+  "No pudimos actualizar la lista de ventas. Recarga la página antes de registrar otra.";
+const SIN_LUGARES =
+  "No pudimos actualizar los lugares. Recarga la página antes de registrar otra venta.";
+const SIN_CONEXION = "No hay conexión. Espera a que vuelva antes de registrar otra venta.";
+
+/** Vende un lugar en entrada general con esas lecturas cortadas. */
+async function venderSinPoderLeer(...rutas: string[]) {
+  servidor("general");
+  const lectura = lecturaQueFalla(...rutas);
+  const consultas = abrir();
+  await cargada();
+  lectura.cortar();
+  poner("Cantidad de lugares", "1");
+  poner("Nombre", "Luz");
+  registrar();
+  expect(await texto("Registramos la venta de Luz: $150.00.")).toBeDefined();
+  const releer = () => {
+    lectura.volver();
+    return act(() => consultas.invalidateQueries());
+  };
+  return { releer };
+}
+
+test("RN-26: si la lista no se puede releer después de vender, lo dice hasta que se lee", async () => {
+  const { releer } = await venderSinPoderLeer(RUTA);
+
+  const alerta = await screen.findByRole("alert");
+  expect(alerta.textContent).toBe(SIN_LISTA);
+  // Junto al botón: en el teléfono, lo que quede debajo puede no verse.
+  expect(alerta.compareDocumentPosition(boton("Registrar venta"))).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  expect(screen.getByText("Todavía no hay ventas.")).toBeDefined();
+  await releer();
+
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(screen.getByText(/K7Q-4R1/)).toBeDefined();
+});
+
+test("si los lugares no se pueden releer después de vender, lo dice hasta que se leen", async () => {
+  const { releer } = await venderSinPoderLeer(RUTA_LUGARES);
+
+  expect((await screen.findByRole("alert")).textContent).toBe(SIN_LUGARES);
+  expect(screen.getByText("Ocupados: 0 de 5")).toBeDefined();
+  await releer();
+
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(screen.getByText("Ocupados: 1 de 5")).toBeDefined();
+});
+
+test("si no se pueden releer ni la lista ni los lugares, avisa una sola vez", async () => {
+  await venderSinPoderLeer(RUTA, RUTA_LUGARES);
+
+  expect((await screen.findByRole("alert")).textContent).toBe(SIN_LISTA);
+  expect(screen.queryByText(SIN_LUGARES)).toBeNull();
+});
+
+test("RN-26: si se va la conexión antes de releer la lista, lo dice hasta que vuelve", async () => {
+  const s = servidor("general");
+  const soltar = retener("POST", RUTA);
+  abrir();
+  await cargada();
+  poner("Cantidad de lugares", "1");
+  poner("Nombre", "Luz");
+  registrar();
+  await waitFor(() => expect(s.ventas).toHaveLength(1));
+  act(() => onlineManager.setOnline(false));
+  soltar();
+
+  expect(await texto(SIN_CONEXION)).toBeDefined();
+  // Vuelve la red, pero la lista todavía no llega.
+  const llegar = retener("GET", RUTA);
+  const leidas = s.peticiones.length;
+  act(() => onlineManager.setOnline(true));
+  await waitFor(() => expect(s.peticiones.length).toBeGreaterThan(leidas));
+  expect(screen.getByText(SIN_CONEXION)).toBeDefined();
+  llegar();
+
+  await waitFor(() => expect(screen.queryByText(SIN_CONEXION)).toBeNull());
+  expect(screen.getByText(/K7Q-4R1/)).toBeDefined();
+});
+
+test("salir y volver antes de que llegue la relectura no quita el aviso", async () => {
+  const s = servidor("general");
+  const soltar = retener("POST", RUTA);
+  abrir();
+  await cargada();
+  poner("Cantidad de lugares", "1");
+  poner("Nombre", "Luz");
+  registrar();
+  await waitFor(() => expect(s.ventas).toHaveLength(1));
+  act(() => onlineManager.setOnline(false));
+  soltar();
+  await texto(SIN_CONEXION);
+  const llegar = retener("GET", RUTA);
+  act(() => onlineManager.setOnline(true));
+
+  fireEvent.click(screen.getByRole("link", { name: "Volver al evento" }));
+  fireEvent.click(await screen.findByRole("link", { name: "Ventas manuales" }));
+  await cargada();
+
+  expect(screen.getByText("Todavía no hay ventas.")).toBeDefined();
+  expect(screen.getByText(SIN_CONEXION)).toBeDefined();
+  llegar();
+  await waitFor(() => expect(screen.queryByText(SIN_CONEXION)).toBeNull());
+  expect(screen.getByText(/K7Q-4R1/)).toBeDefined();
+});
+
+test("RN-26: con la venta sin respuesta no pide recargar, que perdería la clave", async () => {
+  const s = servidor("general");
+  s.fallas.push({ status: 502, guarda: true });
+  const lectura = lecturaQueFalla(RUTA);
+  abrir();
+  await cargada();
+  lectura.cortar();
+  poner("Cantidad de lugares", "1");
+  poner("Nombre", "Luz");
+  registrar();
+
+  await texto(/Algo salió mal/);
+  await waitFor(() => expect(boton("Registrar venta").disabled).toBe(false));
+  expect(screen.queryByText(SIN_LISTA)).toBeNull();
+  registrar();
+
+  // La venta ya se confirmó con la misma clave: recargar ya no pierde nada.
+  expect(await texto("Registramos la venta de Luz: $150.00.")).toBeDefined();
+  expect(await texto(SIN_LISTA)).toBeDefined();
+  expect(s.enviado(1).clave).toBe(s.enviado(0).clave);
+  expect(s.ventas).toHaveLength(1);
+});
+
+/** Vende y se va la conexión antes de que la pantalla relea. */
+async function venderYPerderLaConexion() {
+  const s = servidor("general");
+  const soltar = retener("POST", RUTA);
+  abrir();
+  await cargada();
+  poner("Cantidad de lugares", "1");
+  poner("Nombre", "Luz");
+  registrar();
+  await waitFor(() => expect(s.ventas).toHaveLength(1));
+  act(() => onlineManager.setOnline(false));
+  soltar();
+  await texto(SIN_CONEXION);
+}
+
+test("sin conexión no pide recargar, que perdería lo escrito", async () => {
+  await venderYPerderLaConexion();
+  poner("Nombre", "Sol");
+
+  expect(screen.getByRole("alert").textContent).toBe(SIN_CONEXION);
+  expect(screen.queryByText(/Recarga/)).toBeNull();
+  expect(campo("Nombre").value).toBe("Sol");
+});
+
+test("si al volver la conexión la lista no se puede leer, pide recargar", async () => {
+  await venderYPerderLaConexion();
+  const lectura = lecturaQueFalla(RUTA);
+  lectura.cortar();
+  act(() => onlineManager.setOnline(true));
+
+  expect(await texto(SIN_LISTA)).toBeDefined();
+  expect(screen.queryByText(SIN_CONEXION)).toBeNull();
+});
+
+test("si la lectura ya había fallado y se va la conexión, deja de pedir recargar", async () => {
+  await venderSinPoderLeer(RUTA);
+  await texto(SIN_LISTA);
+
+  act(() => onlineManager.setOnline(false));
+  expect(screen.getByRole("alert").textContent).toBe(SIN_CONEXION);
+  act(() => onlineManager.setOnline(true));
+
+  expect(await texto(SIN_LISTA)).toBeDefined();
 });

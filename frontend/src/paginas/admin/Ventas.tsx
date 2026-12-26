@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 import { Link, useParams } from "react-router";
 import { type Evento, useEvento } from "../../api/eventos";
 import { useAviso, useGuardadoPrevio } from "../../api/guardado";
+import { useSinActualizar } from "../../api/lectura";
 import { type Lugares, useLugares } from "../../api/lugares";
 import {
   claveAnular,
@@ -37,6 +38,8 @@ function Carga({ id }: { id: number }) {
   const ventas = useVentas(id);
   const alVender = useGuardadoPrevio(claveVentas(id));
   const alAnular = useGuardadoPrevio(claveAnular(id));
+  const ventasViejas = useSinActualizar(ventas);
+  const lugaresViejos = useSinActualizar(lugares);
 
   // La lista y la cuadrícula saldrían sin lo que se está guardando.
   if (alVender.estado === "pending") {
@@ -55,12 +58,22 @@ function Carga({ id }: { id: number }) {
     const error = evento.error ?? lugares.error ?? ventas.error;
     return <p role="alert">{error?.message}</p>;
   }
+  const motivos = [ventasViejas, lugaresViejos];
   return (
     <Contenido
       evento={evento.data}
       lugares={lugares.data}
       ventas={ventas.data}
       ventasLeidasEn={ventas.dataUpdatedAt}
+      desactualizado={
+        motivos.includes("sin-conexion")
+          ? "conexion"
+          : ventasViejas
+            ? "ventas"
+            : lugaresViejos
+              ? "lugares"
+              : undefined
+      }
       avisarVenta={alVender.avisar}
       avisarAnulacion={alAnular.avisar}
     />
@@ -99,18 +112,28 @@ const VACIO: Borrador = {
 /** Los campos, en el orden en que se ven. */
 const ORDEN = ["lugares", "cantidad", "tipo", "nombre", "telefono"] as const;
 
+const SIN_ACTUALIZAR = {
+  ventas: "No pudimos actualizar la lista de ventas. Recarga la página antes de registrar otra.",
+  lugares: "No pudimos actualizar los lugares. Recarga la página antes de registrar otra venta.",
+  // Sin red no se pide recargar: se perdería lo escrito.
+  conexion: "No hay conexión. Espera a que vuelva antes de registrar otra venta.",
+};
+
 type PropsContenido = {
   evento: Evento;
   lugares: Lugares;
   ventas: Venta[];
   /** Cuándo se leyó la lista, en milisegundos. */
   ventasLeidasEn: number;
+  /** Qué no se pudo leer de nuevo: se ve lo anterior. */
+  desactualizado?: keyof typeof SIN_ACTUALIZAR;
   avisarVenta?: () => void;
   avisarAnulacion?: () => void;
 };
 
 function Contenido(props: PropsContenido) {
-  const { evento, lugares, ventas, ventasLeidasEn, avisarVenta, avisarAnulacion } = props;
+  const { evento, lugares, ventas, ventasLeidasEn, desactualizado } = props;
+  const { avisarVenta, avisarAnulacion } = props;
   const registrar = useRegistrarVenta(evento.id);
   const anular = useAnularVenta(evento.id);
   const refrescar = useRefrescarVentas(evento.id);
@@ -129,6 +152,9 @@ function Contenido(props: PropsContenido) {
   const [sinConfirmar, setSinConfirmar] = useState(sinVerVenta || sinVerAnulacion);
   const guardando = registrar.isPending || anular.isPending;
   const numerada = lugares.modalidad === "numerada";
+  // Sin respuesta, recargar perdería la clave que permite reintentar sin vender dos veces (RN-26).
+  const sinRespuesta =
+    registrar.error !== null && (registrar.error.status === 0 || registrar.error.status >= 500);
 
   // Después de pintar: mientras se guarda, el campo está bloqueado y no toma el foco.
   useEffect(() => {
@@ -394,6 +420,13 @@ function Contenido(props: PropsContenido) {
                   if (!anulada) soltar(previa.venta.lugares.map((x) => x.id));
                 }}
               />
+            )}
+            {/* Sin esto, alguien podría registrar otra vez lo que sí se guardó. Junto al botón:
+                más abajo, en el teléfono no se ve. */}
+            {desactualizado && !sinRespuesta && (
+              <p className={estilos.error} role="alert">
+                {SIN_ACTUALIZAR[desactualizado]}
+              </p>
             )}
             <button className={estilos.principal} type="submit" disabled={previa !== null}>
               {registrar.isPending ? "Guardando…" : "Registrar venta"}

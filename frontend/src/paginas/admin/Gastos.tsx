@@ -14,6 +14,7 @@ import {
   useRefrescarGastos,
 } from "../../api/gastos";
 import { useAviso, useGuardadoPrevio } from "../../api/guardado";
+import { type Motivo, useSinActualizar } from "../../api/lectura";
 import { Confirmacion } from "../../componentes/Confirmacion";
 import { formatearMonto } from "../../lib/formato";
 import { nuevaClave } from "../../lib/intento";
@@ -33,6 +34,7 @@ function Carga({ id }: { id: number }) {
   const evento = useEvento(id);
   const gastos = useGastos(id);
   const previo = useGuardadoPrevio(claveGuardarGastos(id));
+  const desactualizada = useSinActualizar(gastos);
 
   // La lista y el total saldrían sin lo que se está guardando.
   if (previo.estado === "pending") {
@@ -52,7 +54,7 @@ function Carga({ id }: { id: number }) {
       evento={evento.data}
       lista={gastos.data}
       leidaEn={gastos.dataUpdatedAt}
-      desactualizada={gastos.isError}
+      desactualizada={desactualizada}
       avisar={previo.avisar}
     />
   );
@@ -65,6 +67,12 @@ const VACIO: Campos = { concepto: "", monto: "" };
 /** Los campos, en el orden en que se ven. */
 const ORDEN = ["concepto", "monto"] as const;
 
+const SIN_ACTUALIZAR: Record<Motivo, string> = {
+  error: "No pudimos actualizar la lista. Recarga la página antes de agregar otro.",
+  // Sin red no se pide recargar: se perdería lo escrito.
+  "sin-conexion": "No hay conexión. Espera a que vuelva antes de agregar otro gasto.",
+};
+
 const MENSAJE_NO_ESTA = "No encontramos este gasto. Revisa la lista.";
 
 type PropsContenido = {
@@ -72,8 +80,8 @@ type PropsContenido = {
   lista: Lista;
   /** Cuándo se leyó la lista, en milisegundos. */
   leidaEn: number;
-  /** La última lectura falló: se ve la anterior. */
-  desactualizada: boolean;
+  /** Por qué no se pudo leer de nuevo: se ve la anterior. */
+  desactualizada?: Motivo;
   avisar?: () => void;
 };
 
@@ -253,7 +261,7 @@ function Contenido(props: PropsContenido) {
       {/* Sin esto, alguien podría capturar otra vez lo que sí se guardó. */}
       {desactualizada && (
         <p className={estilos.error} role="alert">
-          No pudimos actualizar la lista. Recarga la página antes de agregar otro.
+          {SIN_ACTUALIZAR[desactualizada]}
         </p>
       )}
 

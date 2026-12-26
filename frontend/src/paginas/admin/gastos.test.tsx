@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../../App";
@@ -114,6 +114,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   ponerCookieCsrf(null);
   alExpirarSesion(null);
+  onlineManager.setOnline(true);
 });
 
 function abrir(ruta = "/admin/eventos/7/gastos") {
@@ -595,6 +596,50 @@ test("si la lista no se puede releer después de guardar, lo dice", async () => 
   lectura.volver();
   await consultas.invalidateQueries();
   await waitFor(() => expect(screen.queryByText(/No pudimos actualizar la lista/)).toBeNull());
+});
+
+const SIN_CONEXION = "No hay conexión. Espera a que vuelva antes de agregar otro gasto.";
+
+test("si se va la conexión antes de releer la lista, lo dice hasta que vuelve", async () => {
+  const s = servidor();
+  const soltar = retener("POST", RUTA);
+  abrir();
+  await cargada();
+  llenar("Renta", "5000");
+  agregar();
+  await waitFor(() => expect(s.todos).toHaveLength(1));
+  act(() => onlineManager.setOnline(false));
+  soltar();
+
+  expect(await texto(SIN_CONEXION)).toBeDefined();
+  // Vuelve la red, pero la lista todavía no llega.
+  const llegar = retener("GET", RUTA);
+  const leidas = s.peticiones.length;
+  act(() => onlineManager.setOnline(true));
+  await waitFor(() => expect(s.peticiones.length).toBeGreaterThan(leidas));
+  expect(screen.getByText(SIN_CONEXION)).toBeDefined();
+  expect(screen.queryByText(/Recarga/)).toBeNull();
+  llegar();
+
+  await waitFor(() => expect(screen.queryByText(SIN_CONEXION)).toBeNull());
+});
+
+test("si la lectura ya había fallado y se va la conexión, deja de pedir recargar", async () => {
+  servidor();
+  const lectura = lecturaQueFalla();
+  abrir();
+  await cargada();
+  lectura.cortar();
+  llenar("Renta", "5000");
+  agregar();
+  await texto(/Recarga la página antes de agregar otro/);
+
+  act(() => onlineManager.setOnline(false));
+  expect(screen.getByText(SIN_CONEXION)).toBeDefined();
+  expect(screen.queryByText(/Recarga/)).toBeNull();
+  act(() => onlineManager.setOnline(true));
+
+  expect(await texto(/Recarga la página antes de agregar otro/)).toBeDefined();
 });
 
 test("RN-7: el aviso no muestra como guardado un dato de una lista vieja", async () => {
