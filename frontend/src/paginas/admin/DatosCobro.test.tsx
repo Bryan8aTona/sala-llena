@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../../App";
 import { alExpirarSesion } from "../../api/cliente";
+import { conectarExpiracion } from "../../api/sesion";
 import { ponerCookieCsrf, retener, servidorFalso } from "../../pruebas/servidor";
 
 // Spec 0004: pantalla de datos de cobro (RN-3, RNF-10).
@@ -611,3 +612,62 @@ test("al cerrar sesión se olvida lo guardado", async () => {
     .map((m) => m.state);
   expect(JSON.stringify(enMemoria)).not.toContain(CLABE);
 });
+
+// Lo que termina cuando la sesión ya cambió tampoco se queda en memoria (RNF-2).
+test.each([
+  ["sin que entre nadie", false],
+  ["con otra cuenta dentro", true],
+])("un guardado que termina tras cerrar sesión se olvida, %s", async (_caso, entraOtra) => {
+  servidorFalso({
+    ...SESION,
+    ...EVENTOS,
+    [`GET ${RUTA}`]: LEIDOS,
+    [`PUT ${RUTA}`]: { status: 200, cuerpo: GUARDADOS },
+    "DELETE /api/admin/sesion/": { status: 204 },
+    "POST /api/admin/sesion/": { status: 200, cuerpo: { usuario: "beto", nombre: "Beto" } },
+  });
+  const consultas = abrir();
+  await screen.findByLabelText("Banco");
+  const soltar = retener("PUT");
+  await guardarSinEsperar();
+  fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+  await screen.findByLabelText("Usuario");
+  if (entraOtra) {
+    await entrar("beto");
+  }
+
+  soltar();
+  await waitFor(() => expect(consultas.isMutating()).toBe(0));
+
+  const enMemoria = consultas
+    .getMutationCache()
+    .getAll()
+    .map((m) => [m.state.variables, m.state.data]);
+  expect(JSON.stringify(enMemoria)).not.toContain(CLABE);
+});
+
+test("si la sesión caducó al guardar, al volver a entrar lo avisa", async () => {
+  servidorFalso({
+    ...SESION,
+    [`GET ${RUTA}`]: LEIDOS,
+    [`PUT ${RUTA}`]: { status: 401, cuerpo: { detail: "Tu sesión terminó." } },
+    "POST /api/admin/sesion/": { status: 200, cuerpo: ANA },
+  });
+  conectarExpiracion(abrir());
+  await screen.findByLabelText("Banco");
+  fireEvent.click(guardar());
+  await screen.findByLabelText("Usuario");
+
+  await entrar("ana");
+
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "No pudimos confirmar tus últimos cambios. Revisa los datos antes de guardar.",
+  );
+});
+
+async function entrar(usuario: string) {
+  fireEvent.change(screen.getByLabelText("Usuario"), { target: { value: usuario } });
+  fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "x" } });
+  fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
+  await screen.findByRole("button", { name: "Cerrar sesión" });
+}

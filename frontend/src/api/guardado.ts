@@ -86,15 +86,28 @@ export function useGuardar<TDatos, TVariables, TError extends ErrorApi = ErrorAp
       // Sin esperarlas: sus reintentos retrasarían el aviso.
       void invalidar();
     },
+    onSettled: (_datos, error, _enviados, alEnviar) => {
+      // Terminó con la sesión ya cambiada: lo enviado y lo respondido no se queda en memoria
+      // (RNF-2). Con un 401 la sesión caducó, y se conserva para avisar a la misma persona.
+      if (cuentaActual(consultas) === alEnviar?.usuario || error?.status === 401) {
+        return;
+      }
+      const guardados = consultas.getMutationCache();
+      const propio = guardados.getAll().find((uno) => uno.state.context === alEnviar);
+      if (propio) {
+        guardados.remove(propio);
+      }
+    },
   });
 
-  const { isError, context } = guardado;
-  // Un fallo que ya se ve en esta pantalla no se vuelve a avisar al regresar.
+  const { isError, context, error } = guardado;
+  // Un fallo que ya se ve en esta pantalla no se vuelve a avisar al regresar. Un 401 no se llega a
+  // leer: manda a entrar.
   useEffect(() => {
-    if (isError && context) {
+    if (isError && context && error?.status !== 401) {
       context.avisado = true;
     }
-  }, [isError, context]);
+  }, [isError, context, error]);
 
   return guardado;
 }
