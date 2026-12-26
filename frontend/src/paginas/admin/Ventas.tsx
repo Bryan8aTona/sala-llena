@@ -141,6 +141,9 @@ function Contenido(props: PropsContenido) {
   const [sinConfirmar, setSinConfirmar] = useState(sinVerVenta || sinVerAnulacion);
   const guardando = registrar.isPending || anular.isPending;
   const numerada = lugares.modalidad === "numerada";
+  // Sin respuesta, recargar perdería la clave que permite reintentar sin vender dos veces (RN-26).
+  const sinRespuesta =
+    registrar.error !== null && (registrar.error.status === 0 || registrar.error.status >= 500);
 
   // Después de pintar: mientras se guarda, el campo está bloqueado y no toma el foco.
   useEffect(() => {
@@ -409,7 +412,7 @@ function Contenido(props: PropsContenido) {
             )}
             {/* Sin esto, alguien podría registrar otra vez lo que sí se guardó. Junto al botón:
                 más abajo, en el teléfono no se ve. */}
-            {desactualizado && (
+            {desactualizado && !sinRespuesta && (
               <p className={estilos.error} role="alert">
                 {SIN_ACTUALIZAR[desactualizado]}
               </p>

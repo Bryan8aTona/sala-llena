@@ -768,3 +768,26 @@ test("salir y volver antes de que llegue la relectura no quita el aviso", async 
   await waitFor(() => expect(screen.queryByText(SIN_LISTA)).toBeNull());
   expect(screen.getByText(/K7Q-4R1/)).toBeDefined();
 });
+
+test("RN-26: con la venta sin respuesta no pide recargar, que perdería la clave", async () => {
+  const s = servidor("general");
+  s.fallas.push({ status: 502, guarda: true });
+  const lectura = lecturaQueFalla(RUTA);
+  abrir();
+  await cargada();
+  lectura.cortar();
+  poner("Cantidad de lugares", "1");
+  poner("Nombre", "Luz");
+  registrar();
+
+  await texto(/Algo salió mal/);
+  await waitFor(() => expect(boton("Registrar venta").disabled).toBe(false));
+  expect(screen.queryByText(SIN_LISTA)).toBeNull();
+  registrar();
+
+  // La venta ya se confirmó con la misma clave: recargar ya no pierde nada.
+  expect(await texto("Registramos la venta de Luz: $150.00.")).toBeDefined();
+  expect(await texto(SIN_LISTA)).toBeDefined();
+  expect(s.enviado(1).clave).toBe(s.enviado(0).clave);
+  expect(s.ventas).toHaveLength(1);
+});
