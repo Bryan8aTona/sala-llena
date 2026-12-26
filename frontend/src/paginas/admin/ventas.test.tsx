@@ -665,6 +665,7 @@ const SIN_LISTA =
   "No pudimos actualizar la lista de ventas. Recarga la página antes de registrar otra.";
 const SIN_LUGARES =
   "No pudimos actualizar los lugares. Recarga la página antes de registrar otra venta.";
+const SIN_CONEXION = "No hay conexión. Espera a que vuelva antes de registrar otra venta.";
 
 /** Vende un lugar en entrada general con esas lecturas cortadas. */
 async function venderSinPoderLeer(...rutas: string[]) {
@@ -730,16 +731,16 @@ test("RN-26: si se va la conexión antes de releer la lista, lo dice hasta que v
   act(() => onlineManager.setOnline(false));
   soltar();
 
-  expect(await texto(SIN_LISTA)).toBeDefined();
+  expect(await texto(SIN_CONEXION)).toBeDefined();
   // Vuelve la red, pero la lista todavía no llega.
   const llegar = retener("GET", RUTA);
   const leidas = s.peticiones.length;
   act(() => onlineManager.setOnline(true));
   await waitFor(() => expect(s.peticiones.length).toBeGreaterThan(leidas));
-  expect(screen.getByText(SIN_LISTA)).toBeDefined();
+  expect(screen.getByText(SIN_CONEXION)).toBeDefined();
   llegar();
 
-  await waitFor(() => expect(screen.queryByText(SIN_LISTA)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(SIN_CONEXION)).toBeNull());
   expect(screen.getByText(/K7Q-4R1/)).toBeDefined();
 });
 
@@ -754,7 +755,7 @@ test("salir y volver antes de que llegue la relectura no quita el aviso", async 
   await waitFor(() => expect(s.ventas).toHaveLength(1));
   act(() => onlineManager.setOnline(false));
   soltar();
-  await texto(SIN_LISTA);
+  await texto(SIN_CONEXION);
   const llegar = retener("GET", RUTA);
   act(() => onlineManager.setOnline(true));
 
@@ -763,9 +764,9 @@ test("salir y volver antes de que llegue la relectura no quita el aviso", async 
   await cargada();
 
   expect(screen.getByText("Todavía no hay ventas.")).toBeDefined();
-  expect(screen.getByText(SIN_LISTA)).toBeDefined();
+  expect(screen.getByText(SIN_CONEXION)).toBeDefined();
   llegar();
-  await waitFor(() => expect(screen.queryByText(SIN_LISTA)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(SIN_CONEXION)).toBeNull());
   expect(screen.getByText(/K7Q-4R1/)).toBeDefined();
 });
 
@@ -790,4 +791,49 @@ test("RN-26: con la venta sin respuesta no pide recargar, que perdería la clave
   expect(await texto(SIN_LISTA)).toBeDefined();
   expect(s.enviado(1).clave).toBe(s.enviado(0).clave);
   expect(s.ventas).toHaveLength(1);
+});
+
+/** Vende y se va la conexión antes de que la pantalla relea. */
+async function venderYPerderLaConexion() {
+  const s = servidor("general");
+  const soltar = retener("POST", RUTA);
+  abrir();
+  await cargada();
+  poner("Cantidad de lugares", "1");
+  poner("Nombre", "Luz");
+  registrar();
+  await waitFor(() => expect(s.ventas).toHaveLength(1));
+  act(() => onlineManager.setOnline(false));
+  soltar();
+  await texto(SIN_CONEXION);
+}
+
+test("sin conexión no pide recargar, que perdería lo escrito", async () => {
+  await venderYPerderLaConexion();
+  poner("Nombre", "Sol");
+
+  expect(screen.getByRole("alert").textContent).toBe(SIN_CONEXION);
+  expect(screen.queryByText(/Recarga/)).toBeNull();
+  expect(campo("Nombre").value).toBe("Sol");
+});
+
+test("si al volver la conexión la lista no se puede leer, pide recargar", async () => {
+  await venderYPerderLaConexion();
+  const lectura = lecturaQueFalla(RUTA);
+  lectura.cortar();
+  act(() => onlineManager.setOnline(true));
+
+  expect(await texto(SIN_LISTA)).toBeDefined();
+  expect(screen.queryByText(SIN_CONEXION)).toBeNull();
+});
+
+test("si la lectura ya había fallado y se va la conexión, deja de pedir recargar", async () => {
+  await venderSinPoderLeer(RUTA);
+  await texto(SIN_LISTA);
+
+  act(() => onlineManager.setOnline(false));
+  expect(screen.getByRole("alert").textContent).toBe(SIN_CONEXION);
+  act(() => onlineManager.setOnline(true));
+
+  expect(await texto(SIN_LISTA)).toBeDefined();
 });

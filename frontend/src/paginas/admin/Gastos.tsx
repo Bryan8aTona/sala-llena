@@ -14,7 +14,7 @@ import {
   useRefrescarGastos,
 } from "../../api/gastos";
 import { useAviso, useGuardadoPrevio } from "../../api/guardado";
-import { useSinActualizar } from "../../api/lectura";
+import { type Motivo, useSinActualizar } from "../../api/lectura";
 import { Confirmacion } from "../../componentes/Confirmacion";
 import { formatearMonto } from "../../lib/formato";
 import { nuevaClave } from "../../lib/intento";
@@ -67,6 +67,12 @@ const VACIO: Campos = { concepto: "", monto: "" };
 /** Los campos, en el orden en que se ven. */
 const ORDEN = ["concepto", "monto"] as const;
 
+const SIN_ACTUALIZAR: Record<Motivo, string> = {
+  error: "No pudimos actualizar la lista. Recarga la página antes de agregar otro.",
+  // Sin red no se pide recargar: se perdería lo escrito.
+  "sin-conexion": "No hay conexión. Espera a que vuelva antes de agregar otro gasto.",
+};
+
 const MENSAJE_NO_ESTA = "No encontramos este gasto. Revisa la lista.";
 
 type PropsContenido = {
@@ -74,8 +80,8 @@ type PropsContenido = {
   lista: Lista;
   /** Cuándo se leyó la lista, en milisegundos. */
   leidaEn: number;
-  /** No se pudo leer de nuevo: se ve la anterior. */
-  desactualizada: boolean;
+  /** Por qué no se pudo leer de nuevo: se ve la anterior. */
+  desactualizada?: Motivo;
   avisar?: () => void;
 };
 
@@ -255,7 +261,7 @@ function Contenido(props: PropsContenido) {
       {/* Sin esto, alguien podría capturar otra vez lo que sí se guardó. */}
       {desactualizada && (
         <p className={estilos.error} role="alert">
-          No pudimos actualizar la lista. Recarga la página antes de agregar otro.
+          {SIN_ACTUALIZAR[desactualizada]}
         </p>
       )}
 

@@ -58,13 +58,22 @@ function Carga({ id }: { id: number }) {
     const error = evento.error ?? lugares.error ?? ventas.error;
     return <p role="alert">{error?.message}</p>;
   }
+  const motivos = [ventasViejas, lugaresViejos];
   return (
     <Contenido
       evento={evento.data}
       lugares={lugares.data}
       ventas={ventas.data}
       ventasLeidasEn={ventas.dataUpdatedAt}
-      desactualizado={ventasViejas ? "ventas" : lugaresViejos ? "lugares" : undefined}
+      desactualizado={
+        motivos.includes("sin-conexion")
+          ? "conexion"
+          : ventasViejas
+            ? "ventas"
+            : lugaresViejos
+              ? "lugares"
+              : undefined
+      }
       avisarVenta={alVender.avisar}
       avisarAnulacion={alAnular.avisar}
     />
@@ -106,6 +115,8 @@ const ORDEN = ["lugares", "cantidad", "tipo", "nombre", "telefono"] as const;
 const SIN_ACTUALIZAR = {
   ventas: "No pudimos actualizar la lista de ventas. Recarga la página antes de registrar otra.",
   lugares: "No pudimos actualizar los lugares. Recarga la página antes de registrar otra venta.",
+  // Sin red no se pide recargar: se perdería lo escrito.
+  conexion: "No hay conexión. Espera a que vuelva antes de registrar otra venta.",
 };
 
 type PropsContenido = {
