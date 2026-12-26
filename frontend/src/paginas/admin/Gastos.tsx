@@ -14,6 +14,7 @@ import {
   useRefrescarGastos,
 } from "../../api/gastos";
 import { useAviso, useGuardadoPrevio } from "../../api/guardado";
+import { useSinActualizar } from "../../api/lectura";
 import { Confirmacion } from "../../componentes/Confirmacion";
 import { formatearMonto } from "../../lib/formato";
 import { nuevaClave } from "../../lib/intento";
@@ -33,6 +34,7 @@ function Carga({ id }: { id: number }) {
   const evento = useEvento(id);
   const gastos = useGastos(id);
   const previo = useGuardadoPrevio(claveGuardarGastos(id));
+  const desactualizada = useSinActualizar(gastos);
 
   // La lista y el total saldrían sin lo que se está guardando.
   if (previo.estado === "pending") {
@@ -52,7 +54,7 @@ function Carga({ id }: { id: number }) {
       evento={evento.data}
       lista={gastos.data}
       leidaEn={gastos.dataUpdatedAt}
-      desactualizada={gastos.isError}
+      desactualizada={desactualizada}
       avisar={previo.avisar}
     />
   );

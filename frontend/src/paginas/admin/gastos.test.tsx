@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../../App";
@@ -114,6 +114,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   ponerCookieCsrf(null);
   alExpirarSesion(null);
+  onlineManager.setOnline(true);
 });
 
 function abrir(ruta = "/admin/eventos/7/gastos") {
@@ -594,6 +595,29 @@ test("si la lista no se puede releer después de guardar, lo dice", async () => 
   expect(await texto(/No pudimos actualizar la lista/)).toBeDefined();
   lectura.volver();
   await consultas.invalidateQueries();
+  await waitFor(() => expect(screen.queryByText(/No pudimos actualizar la lista/)).toBeNull());
+});
+
+test("si se va la conexión antes de releer la lista, lo dice hasta que vuelve", async () => {
+  const s = servidor();
+  const soltar = retener("POST", RUTA);
+  abrir();
+  await cargada();
+  llenar("Renta", "5000");
+  agregar();
+  await waitFor(() => expect(s.todos).toHaveLength(1));
+  act(() => onlineManager.setOnline(false));
+  soltar();
+
+  expect(await texto(/No pudimos actualizar la lista/)).toBeDefined();
+  // Vuelve la red, pero la lista todavía no llega.
+  const llegar = retener("GET", RUTA);
+  const leidas = s.peticiones.length;
+  act(() => onlineManager.setOnline(true));
+  await waitFor(() => expect(s.peticiones.length).toBeGreaterThan(leidas));
+  expect(screen.getByText(/No pudimos actualizar la lista/)).toBeDefined();
+  llegar();
+
   await waitFor(() => expect(screen.queryByText(/No pudimos actualizar la lista/)).toBeNull());
 });
 

@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 import { Link, useParams } from "react-router";
 import { type Evento, useEvento } from "../../api/eventos";
 import { useAviso, useGuardadoPrevio } from "../../api/guardado";
+import { useSinActualizar } from "../../api/lectura";
 import { type Lugares, useLugares } from "../../api/lugares";
 import {
   claveAnular,
@@ -37,6 +38,8 @@ function Carga({ id }: { id: number }) {
   const ventas = useVentas(id);
   const alVender = useGuardadoPrevio(claveVentas(id));
   const alAnular = useGuardadoPrevio(claveAnular(id));
+  const ventasViejas = useSinActualizar(ventas);
+  const lugaresViejos = useSinActualizar(lugares);
 
   // La lista y la cuadrícula saldrían sin lo que se está guardando.
   if (alVender.estado === "pending") {
@@ -61,6 +64,7 @@ function Carga({ id }: { id: number }) {
       lugares={lugares.data}
       ventas={ventas.data}
       ventasLeidasEn={ventas.dataUpdatedAt}
+      desactualizado={ventasViejas ? "ventas" : lugaresViejos ? "lugares" : undefined}
       avisarVenta={alVender.avisar}
       avisarAnulacion={alAnular.avisar}
     />
@@ -99,18 +103,26 @@ const VACIO: Borrador = {
 /** Los campos, en el orden en que se ven. */
 const ORDEN = ["lugares", "cantidad", "tipo", "nombre", "telefono"] as const;
 
+const SIN_ACTUALIZAR = {
+  ventas: "No pudimos actualizar la lista de ventas. Recarga la página antes de registrar otra.",
+  lugares: "No pudimos actualizar los lugares. Recarga la página antes de registrar otra venta.",
+};
+
 type PropsContenido = {
   evento: Evento;
   lugares: Lugares;
   ventas: Venta[];
   /** Cuándo se leyó la lista, en milisegundos. */
   ventasLeidasEn: number;
+  /** Qué no se pudo leer de nuevo: se ve lo anterior. */
+  desactualizado?: keyof typeof SIN_ACTUALIZAR;
   avisarVenta?: () => void;
   avisarAnulacion?: () => void;
 };
 
 function Contenido(props: PropsContenido) {
-  const { evento, lugares, ventas, ventasLeidasEn, avisarVenta, avisarAnulacion } = props;
+  const { evento, lugares, ventas, ventasLeidasEn, desactualizado } = props;
+  const { avisarVenta, avisarAnulacion } = props;
   const registrar = useRegistrarVenta(evento.id);
   const anular = useAnularVenta(evento.id);
   const refrescar = useRefrescarVentas(evento.id);
@@ -403,6 +415,12 @@ function Contenido(props: PropsContenido) {
       )}
 
       <h2>Ventas registradas</h2>
+      {/* Sin esto, alguien podría registrar otra vez lo que sí se guardó. */}
+      {desactualizado && (
+        <p className={estilos.error} role="alert">
+          {SIN_ACTUALIZAR[desactualizado]}
+        </p>
+      )}
       {anular.error && (
         <p className={estilos.error} role="alert">
           {anular.error.message}
