@@ -321,6 +321,7 @@ test("RN-7: un reintento que devuelve un gasto anulado no lo anuncia como agrega
   expect(await texto(/ya se había anulado y no se agregó de nuevo/)).toBeDefined();
   expect(screen.queryByText(/Agregamos/)).toBeNull();
   expect(campo(alta(), "Concepto").value).toBe("Renta");
+  await enfocado(() => campo(alta(), "Concepto"));
   agregar();
   await texto("Agregamos Renta: $5,000.00.");
   expect(s.enviado(1).clave).not.toBe(s.enviado(0).clave);
@@ -376,6 +377,19 @@ test("RN-7: tras una respuesta perdida, volver al valor anterior sí lo guarda",
 
   expect(await texto("Guardamos Renta: $5,000.00.")).toBeDefined();
   expect(s.escrituras()[1]?.cuerpo).toEqual({ monto: "5000.00" });
+});
+
+test("RN-7: un campo que se tocó y quedó igual no se envía", async () => {
+  const { s } = await conRenta();
+  tocar(/^Editar el gasto Renta,/);
+  (s.todos[0] as Gasto).monto = "5500.00";
+  poner(fila("Renta"), "Monto", "1");
+  poner(fila("Renta"), "Monto", "5000.00");
+  poner(fila("Renta"), "Concepto", "Sala");
+  tocar("Guardar");
+
+  expect(await texto("Guardamos Sala: $5,500.00.")).toBeDefined();
+  expect(s.escrituras()[0]?.cuerpo).toEqual({ concepto: "Sala" });
 });
 
 test("RN-7: con una fila en edición las demás no se editan", async () => {
@@ -554,27 +568,62 @@ test("dos gastos con el mismo concepto se distinguen por su monto", async () => 
   expect(boton("Anular el gasto Sonido, $900.00")).toBeDefined();
 });
 
-test("si la lista no se puede releer después de guardar, lo dice", async () => {
-  servidor();
+/** Desde que se llama a `cortar`, las lecturas de la lista fallan hasta `volver`. */
+function lecturaQueFalla() {
   const base = globalThis.fetch;
-  let sinLista = false;
+  let cortada = false;
   vi.stubGlobal("fetch", async (entrada: Request) => {
-    if (sinLista && entrada.method === "GET" && new URL(entrada.url).pathname === RUTA) {
+    if (cortada && entrada.method === "GET" && new URL(entrada.url).pathname === RUTA) {
       throw new TypeError("Failed to fetch");
     }
     return base(entrada);
   });
+  return { cortar: () => (cortada = true), volver: () => (cortada = false) };
+}
+
+test("si la lista no se puede releer después de guardar, lo dice", async () => {
+  servidor();
+  const lectura = lecturaQueFalla();
   const consultas = abrir();
   await cargada();
-  sinLista = true;
+  lectura.cortar();
   llenar("Renta", "5000");
   agregar();
 
   expect(await texto("Agregamos Renta: $5,000.00.")).toBeDefined();
   expect(await texto(/No pudimos actualizar la lista/)).toBeDefined();
-  sinLista = false;
+  lectura.volver();
   await consultas.invalidateQueries();
   await waitFor(() => expect(screen.queryByText(/No pudimos actualizar la lista/)).toBeNull());
+});
+
+test("RN-7: el aviso no muestra como guardado un dato de una lista vieja", async () => {
+  const s = servidor();
+  s.crear("Renta", "5000");
+  const lectura = lecturaQueFalla();
+  abrir();
+  await cargada();
+  // Otro dispositivo lo corrigió y la lista no se ha podido releer.
+  const gasto = { id: 1, concepto: "Renta", monto: "5500.00", anulado: false };
+  const detail = "Este gasto ya se registró con otros datos.";
+  s.fallas.push({ status: 409, cuerpo: { detail, gasto } });
+  lectura.cortar();
+  llenar("Renta", "5000");
+  agregar();
+
+  expect(await texto("Guardado: Renta, $5,500.00.")).toBeDefined();
+  await texto(/No pudimos actualizar la lista/);
+  expect(screen.getByText("Guardado: Renta, $5,500.00.")).toBeDefined();
+});
+
+test("si anular falla, el foco va al error", async () => {
+  const { s } = await conRenta();
+  s.fallas.push({ status: 502 });
+  tocar(/^Anular el gasto Renta,/);
+  tocar("Sí, anular");
+
+  expect(await texto(/Algo salió mal/)).toBeDefined();
+  await enfocado(titulo);
 });
 
 test("un evento que no existe", async () => {

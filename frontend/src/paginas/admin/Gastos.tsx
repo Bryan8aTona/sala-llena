@@ -164,6 +164,7 @@ function Contenido(props: PropsContenido) {
             setAviso(
               "Este gasto ya se había anulado y no se agregó de nuevo. Si hace falta, agrégalo otra vez.",
             );
+            setPorEnfocar("concepto");
             return;
           }
           setBorrador(VACIO);
@@ -217,6 +218,8 @@ function Contenido(props: PropsContenido) {
       },
       onError: (error) => {
         if (error.status === 404) quitar(MENSAJE_NO_ESTA);
+        // El error sale bajo el título, que puede estar lejos de la fila.
+        else setPorEnfocar("lista-titulo");
       },
     });
   }
@@ -265,8 +268,12 @@ function Contenido(props: PropsContenido) {
           )}
           {registrado && (
             <Registrado
-              // Como está en la lista, si sigue ahí.
-              gasto={lista.gastos.find((x) => x.id === registrado.gasto.id) ?? registrado.gasto}
+              // Como está en la lista, si sigue ahí; una lectura anterior al 409 puede ser vieja.
+              gasto={
+                (leidaEn >= registrado.desde &&
+                  lista.gastos.find((x) => x.id === registrado.gasto.id)) ||
+                registrado.gasto
+              }
               enLista={estaEnLista(registrado.gasto)}
               // Fuera de una lista leída después del 409, ya no está vigente.
               anulado={
@@ -417,9 +424,9 @@ type PropsEdicion = {
 
 function Edicion(props: PropsEdicion) {
   const { gasto, errores, error, guardando, bloqueado, onGuardar, onCancelar } = props;
-  // Solo lo tocado se envía: lo demás pudo cambiar desde otro dispositivo y no se revierte.
-  const [cambios, setCambios] = useState<EditarGasto>({});
-  const valores = { concepto: gasto.concepto, monto: gasto.monto, ...cambios };
+  const [valores, setValores] = useState({ concepto: gasto.concepto, monto: gasto.monto });
+  /** Los campos que ya se mandaron: sin respuesta, pudieron guardarse. */
+  const enviados = useRef(new Set<keyof Campos>());
   useEffect(() => document.getElementById("editar-concepto")?.focus(), []);
 
   return (
@@ -428,7 +435,17 @@ function Edicion(props: PropsEdicion) {
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        if (!bloqueado) onGuardar({ ...cambios, monto: cambios.monto?.trim() });
+        if (bloqueado) return;
+        // Solo lo cambiado: lo demás pudo corregirse desde otro dispositivo y no se revierte.
+        const cambios: EditarGasto = {};
+        for (const campo of ORDEN) {
+          const valor = valores[campo].trim();
+          if (valor !== gasto[campo] || enviados.current.has(campo)) {
+            cambios[campo] = valor;
+            enviados.current.add(campo);
+          }
+        }
+        onGuardar(cambios);
       }}
     >
       <fieldset className={estilos.formulario} disabled={bloqueado}>
@@ -436,7 +453,7 @@ function Edicion(props: PropsEdicion) {
           prefijo="editar-"
           valores={valores}
           errores={errores}
-          onCambio={(nuevos) => setCambios((actual) => ({ ...actual, ...nuevos }))}
+          onCambio={(cambios) => setValores((actual) => ({ ...actual, ...cambios }))}
         />
         {error && !ORDEN.some((campo) => errores[campo]) && (
           <p className={estilos.error} role="alert">
