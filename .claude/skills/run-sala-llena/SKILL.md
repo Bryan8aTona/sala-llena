@@ -62,10 +62,13 @@ retener PUT /api/admin/datos-cobro/
 click button[type=submit]
 ss guardando
 soltar PUT /api/admin/datos-cobro/
+wait Guardamos tus datos de cobro.
 errors
 ```
 
-`nav` carga la página de nuevo: lo retenido hasta ahí se descarta y `soltar` falla si no llega otra respuesta. Para cambiar de pantalla sin perderlo, haz clic en un enlace de la app. El 502 de `perdida` no cuenta para `errors`: comprueba lo que muestra la pantalla.
+`soltar` no espera a que la pantalla reaccione: pon un `wait` del resultado antes de `ss` o `errors`.
+
+`nav` carga la página de nuevo: lo retenido hasta ahí se descarta y `soltar` falla si no llega otra respuesta. Para cambiar de pantalla sin perderlo, haz clic en un enlace de la app. El 502 de `perdida` no cuenta para `errors`: comprueba lo que muestra la pantalla. Úsalo con guardados: una lectura la reintenta la app y el reintento ya no se retiene. La página misma (lo que pide `nav`) no se puede retener.
 
 ## Sin interfaz
 

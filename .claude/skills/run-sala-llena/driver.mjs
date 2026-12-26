@@ -93,10 +93,12 @@ function cdp(method, params = {}) {
   });
 }
 
-function alPausar({ requestId, request }) {
+function alPausar({ requestId, request, resourceType }) {
   const { pathname } = new URL(request.url);
+  // La página misma nunca se retiene: `nav` no volvería y no habría forma de soltarla.
+  const pagina = resourceType === "Document";
   for (const { metodo, patron, retenidas } of retenciones.values()) {
-    if (request.method === metodo && patron.test(pathname)) {
+    if (!pagina && request.method === metodo && patron.test(pathname)) {
       retenidas.push(requestId);
       return;
     }
@@ -234,6 +236,9 @@ const comandos = {
   async retener(resto) {
     const { metodo, ruta, sobran } = leerRetencion(resto);
     if (sobran.length) throw new Error(`Sobra: ${sobran.join(" ")}`);
+    const clave = `${metodo} ${ruta}`;
+    // Reemplazarla dejaría sin soltar lo que ya esté retenido.
+    if (retenciones.has(clave)) throw new Error(`Ya se está reteniendo ${clave}`);
     const patron = new RegExp(
       `^${ruta
         .split("*")
@@ -242,7 +247,7 @@ const comandos = {
     );
     // En la etapa de respuesta el servidor ya procesó la petición. Activarlo otra vez no estorba.
     await cdp("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Response" }] });
-    retenciones.set(`${metodo} ${ruta}`, { metodo, patron, retenidas: [] });
+    retenciones.set(clave, { metodo, patron, retenidas: [] });
   },
   async soltar(resto) {
     const { metodo, ruta, sobran } = leerRetencion(resto);
