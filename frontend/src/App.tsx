@@ -5,6 +5,7 @@ import { EditorLugares } from "./paginas/admin/EditorLugares";
 import { Entrar } from "./paginas/admin/Entrar";
 import { EventoDetalle } from "./paginas/admin/EventoDetalle";
 import { EventoNuevo } from "./paginas/admin/EventoNuevo";
+import { Gastos } from "./paginas/admin/Gastos";
 import { InicioAdmin, MarcoAdmin, NoEncontrada } from "./paginas/admin/MarcoAdmin";
 import { Ventas } from "./paginas/admin/Ventas";
 
@@ -31,6 +32,7 @@ export function App() {
           <Route path="eventos/:id" element={<EventoDetalle />} />
           <Route path="eventos/:id/lugares" element={<EditorLugares />} />
           <Route path="eventos/:id/ventas" element={<Ventas />} />
+          <Route path="eventos/:id/gastos" element={<Gastos />} />
           <Route path="datos-cobro" element={<DatosCobro />} />
           <Route path="*" element={<NoEncontrada />} />
         </Route>
