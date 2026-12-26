@@ -1196,7 +1196,9 @@ test("volver con un duplicado en curso espera y ofrece abrirlo sin cambiar de pa
   expect(boton("Duplicar Función privada").disabled).toBe(true);
   soltar();
 
-  await screen.findByText("Duplicamos Función privada.");
+  const hecho = await screen.findByText("Duplicamos Función privada.");
+  // Con la lista desplazada quedaría fuera de la pantalla: toma el foco.
+  await waitFor(() => expect(document.activeElement).toBe(hecho.closest('[role="status"]')));
   expect(screen.getByRole("heading", { name: "Tus eventos" })).toBeDefined();
   expect(boton("Duplicar Uno").disabled).toBe(false);
   fireEvent.click(screen.getByRole("link", { name: "Abrir el duplicado" }));
@@ -1207,7 +1209,13 @@ test("volver con un duplicado en curso espera y ofrece abrirlo sin cambiar de pa
 test.each([
   ["con la persona de vuelta", true, { status: 502, cuerpo: "boom" }, BUSCA_EL_BORRADOR],
   ["antes de que vuelva", false, { status: 502, cuerpo: "boom" }, BUSCA_EL_BORRADOR],
-  ["antes de que vuelva", false, { status: 404, cuerpo: { detail: "No." } }, "No."],
+  [
+    "antes de que vuelva",
+    false,
+    { status: 404, cuerpo: { detail: "No encontrado." } },
+    // Lejos de la tarjeta, el mensaje del servidor solo no diría qué falló.
+    "No pudimos duplicar tu evento. No encontrado.",
+  ],
 ])(
   "si duplicar falla %s, avisa arriba de la lista una sola vez",
   async (_caso, vuelveAntes, respuesta, mensaje) => {

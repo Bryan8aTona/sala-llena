@@ -49,6 +49,13 @@ function mensajeDeFallo(error: ErrorApi | undefined, sinActualizar: Motivo | und
   return "No pudimos confirmar si se duplicó. Busca un borrador nuevo sin fecha en tus eventos antes de intentarlo otra vez.";
 }
 
+/** Arriba de la lista no se ve de qué botón vino: el mensaje del servidor solo no diría qué
+ * falló. Los dudosos ya lo dicen. */
+function mensajeDeFalloPrevio(error: ErrorApi | undefined, sinActualizar: Motivo | undefined) {
+  const mensaje = mensajeDeFallo(error, sinActualizar);
+  return error && !esDudoso(error) ? `No pudimos duplicar tu evento. ${mensaje}` : mensaje;
+}
+
 type PropsLista = { eventos: Evento[]; sinActualizar?: Motivo; previo: Previo };
 
 /** Se monta con la lista ya leída: un fallo anterior no cuenta como avisado mientras carga. */
@@ -70,20 +77,9 @@ function Lista({ eventos, sinActualizar, previo }: PropsLista) {
       {/* Lo de una visita anterior deja de contar al duplicar otra vez. */}
       {duplicar.isIdle && previo.estado === "pending" && <p role="status">Duplicando tu evento…</p>}
       {duplicar.isIdle && falloPrevio && (
-        <Fallo mensaje={mensajeDeFallo(previo.error, sinActualizar)} />
+        <Fallo mensaje={mensajeDeFalloPrevio(previo.error, sinActualizar)} />
       )}
-      {duplicar.isIdle && previo.datos && (
-        <div className={estilos.aviso} role="status">
-          <span>Duplicamos {previo.datos.nombre}.</span>
-          <Link
-            className="enlace-tactil"
-            to={`/admin/eventos/${previo.datos.id}`}
-            state={{ duplicado: true }}
-          >
-            Abrir el duplicado
-          </Link>
-        </div>
-      )}
+      {duplicar.isIdle && previo.datos && <Hecho nuevo={previo.datos} />}
       <ul className={estilos.lista}>
         {eventos.map((evento) => {
           const esEste = duplicar.variables === evento.id;
@@ -128,11 +124,30 @@ function Lista({ eventos, sinActualizar, previo }: PropsLista) {
   );
 }
 
-/** Toma el foco para quedar a la vista: la lista puede estar desplazada, o el borrador que se
- * releyó puede entrar arriba y sacar la tarjeta de la pantalla. */
-function Fallo({ mensaje }: { mensaje: string }) {
-  const caja = useRef<HTMLParagraphElement>(null);
+/** Un aviso toma el foco para quedar a la vista: la lista puede estar desplazada, o el borrador
+ * que se releyó puede entrar arriba y sacar la tarjeta de la pantalla. */
+function useFocoAlAparecer<T extends HTMLElement>() {
+  const caja = useRef<T>(null);
   useEffect(() => caja.current?.focus(), []);
+  return caja;
+}
+
+/** El duplicado que terminó después de salir de la lista. */
+function Hecho({ nuevo }: { nuevo: Evento }) {
+  const caja = useFocoAlAparecer<HTMLDivElement>();
+
+  return (
+    <div className={estilos.aviso} role="status" tabIndex={-1} ref={caja}>
+      <span>Duplicamos {nuevo.nombre}.</span>
+      <Link className="enlace-tactil" to={`/admin/eventos/${nuevo.id}`} state={{ duplicado: true }}>
+        Abrir el duplicado
+      </Link>
+    </div>
+  );
+}
+
+function Fallo({ mensaje }: { mensaje: string }) {
+  const caja = useFocoAlAparecer<HTMLParagraphElement>();
 
   return (
     <p className={estilos.error} role="alert" tabIndex={-1} ref={caja}>

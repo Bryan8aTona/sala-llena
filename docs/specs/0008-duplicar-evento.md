@@ -81,8 +81,8 @@ El número de consultas es fijo, sin importar cuántos lugares o gastos haya.
 
 - Tras un fallo dudoso, los botones siguen bloqueados hasta que termina el intento de releer la lista.
 - Si la persona sale y vuelve a la lista:
-  - Con el duplicado en curso: «Duplicando tu evento…» arriba de la lista y los botones bloqueados. Al terminar no la mueve de pantalla: dice «Duplicamos Función de marzo.» con el enlace «Abrir el duplicado».
-  - Si falló sin que lo viera: el mensaje de la tabla sale arriba de la lista, una vez que la lista cargó, y recibe el foco. Si la sesión caducó entretanto, su error ya se borró y se trata como dudoso.
+  - Con el duplicado en curso: «Duplicando tu evento…» arriba de la lista y los botones bloqueados. Al terminar no la mueve de pantalla: dice «Duplicamos Función de marzo.» con el enlace «Abrir el duplicado». El aviso recibe el foco.
+  - Si falló sin que lo viera: el mensaje de la tabla sale arriba de la lista, una vez que la lista cargó, y recibe el foco. Si es el mensaje del servidor, va precedido de «No pudimos duplicar tu evento.»: ahí no se ve de qué botón vino. Si la sesión caducó entretanto, su error ya se borró y se trata como dudoso.
   - «Abrir el duplicado» también lleva al aviso del detalle.
 
 **Detalle (`EventoDetalle.tsx`)**
