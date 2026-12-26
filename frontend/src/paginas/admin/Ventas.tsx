@@ -407,6 +407,13 @@ function Contenido(props: PropsContenido) {
                 }}
               />
             )}
+            {/* Sin esto, alguien podría registrar otra vez lo que sí se guardó. Junto al botón:
+                más abajo, en el teléfono no se ve. */}
+            {desactualizado && (
+              <p className={estilos.error} role="alert">
+                {SIN_ACTUALIZAR[desactualizado]}
+              </p>
+            )}
             <button className={estilos.principal} type="submit" disabled={previa !== null}>
               {registrar.isPending ? "Guardando…" : "Registrar venta"}
             </button>
@@ -415,12 +422,6 @@ function Contenido(props: PropsContenido) {
       )}
 
       <h2>Ventas registradas</h2>
-      {/* Sin esto, alguien podría registrar otra vez lo que sí se guardó. */}
-      {desactualizado && (
-        <p className={estilos.error} role="alert">
-          {SIN_ACTUALIZAR[desactualizado]}
-        </p>
-      )}
       {anular.error && (
         <p className={estilos.error} role="alert">
           {anular.error.message}

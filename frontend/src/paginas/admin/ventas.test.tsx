@@ -687,7 +687,12 @@ async function venderSinPoderLeer(...rutas: string[]) {
 test("RN-26: si la lista no se puede releer después de vender, lo dice hasta que se lee", async () => {
   const { releer } = await venderSinPoderLeer(RUTA);
 
-  expect((await screen.findByRole("alert")).textContent).toBe(SIN_LISTA);
+  const alerta = await screen.findByRole("alert");
+  expect(alerta.textContent).toBe(SIN_LISTA);
+  // Junto al botón: en el teléfono, lo que quede debajo puede no verse.
+  expect(alerta.compareDocumentPosition(boton("Registrar venta"))).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
   expect(screen.getByText("Todavía no hay ventas.")).toBeDefined();
   await releer();
 
@@ -734,6 +739,32 @@ test("RN-26: si se va la conexión antes de releer la lista, lo dice hasta que v
   expect(screen.getByText(SIN_LISTA)).toBeDefined();
   llegar();
 
+  await waitFor(() => expect(screen.queryByText(SIN_LISTA)).toBeNull());
+  expect(screen.getByText(/K7Q-4R1/)).toBeDefined();
+});
+
+test("salir y volver antes de que llegue la relectura no quita el aviso", async () => {
+  const s = servidor("general");
+  const soltar = retener("POST", RUTA);
+  abrir();
+  await cargada();
+  poner("Cantidad de lugares", "1");
+  poner("Nombre", "Luz");
+  registrar();
+  await waitFor(() => expect(s.ventas).toHaveLength(1));
+  act(() => onlineManager.setOnline(false));
+  soltar();
+  await texto(SIN_LISTA);
+  const llegar = retener("GET", RUTA);
+  act(() => onlineManager.setOnline(true));
+
+  fireEvent.click(screen.getByRole("link", { name: "Volver al evento" }));
+  fireEvent.click(await screen.findByRole("link", { name: "Ventas manuales" }));
+  await cargada();
+
+  expect(screen.getByText("Todavía no hay ventas.")).toBeDefined();
+  expect(screen.getByText(SIN_LISTA)).toBeDefined();
+  llegar();
   await waitFor(() => expect(screen.queryByText(SIN_LISTA)).toBeNull());
   expect(screen.getByText(/K7Q-4R1/)).toBeDefined();
 });

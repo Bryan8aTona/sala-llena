@@ -74,7 +74,7 @@ type PropsContenido = {
   lista: Lista;
   /** Cuándo se leyó la lista, en milisegundos. */
   leidaEn: number;
-  /** La última lectura falló: se ve la anterior. */
+  /** No se pudo leer de nuevo: se ve la anterior. */
   desactualizada: boolean;
   avisar?: () => void;
 };
