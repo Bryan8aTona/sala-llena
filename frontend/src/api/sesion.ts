@@ -6,6 +6,8 @@ import type { components } from "./esquema";
 export type Cuenta = components["schemas"]["CuentaSesion"];
 
 export const claveSesion = ["sesion"] as const;
+/** Encabeza la clave de todo guardado; le sigue el usuario que lo envió. */
+export const CLAVE_GUARDADOS = "guardar";
 
 /** Ejecuta una llamada al servidor y convierte un fallo de red en un `ErrorApi` en español. */
 export async function conRed<T>(llamada: () => Promise<T>): Promise<T> {
@@ -45,6 +47,14 @@ export function conectarExpiracion(consultas: QueryClient): void {
 function reemplazarSesion(consultas: QueryClient, cuenta: Cuenta | null) {
   // `clear()` soltaría a quienes observan la sesión; se borra todo lo demás.
   consultas.removeQueries({ predicate: (consulta) => consulta.queryKey[0] !== claveSesion[0] });
+  // Tampoco queda en memoria lo que otra cuenta guardó (la CLABE, por ejemplo).
+  const guardados = consultas.getMutationCache();
+  for (const guardado of guardados.findAll({ mutationKey: [CLAVE_GUARDADOS] })) {
+    const ajeno = guardado.options.mutationKey?.[1] !== cuenta?.usuario;
+    if (ajeno && guardado.state.status !== "pending") {
+      guardados.remove(guardado);
+    }
+  }
   consultas.setQueryData(claveSesion, cuenta);
 }
 

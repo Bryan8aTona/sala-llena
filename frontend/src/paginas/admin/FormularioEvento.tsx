@@ -127,9 +127,13 @@ export function FormularioEvento({
     onCambio?.();
   }
 
-  function enviar(evento: FormEvent) {
-    evento.preventDefault();
-    onGuardar(aCuerpo(valores));
+  function enviar(envio: FormEvent) {
+    envio.preventDefault();
+    const { cierre_apartados, ...resto } = aCuerpo(valores);
+    // RN-5: al editar, un cierre que nadie tocó no se manda: el del servidor puede ser más nuevo
+    // (apartados ya cerrados) y este los reabriría.
+    const sinTocar = evento && valores.cierre_apartados === desde(evento).cierre_apartados;
+    onGuardar(sinTocar ? resto : { ...resto, cierre_apartados });
   }
 
   function propiedades(campo: Campo, ayuda = false) {

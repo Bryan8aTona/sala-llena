@@ -5,7 +5,7 @@ import {
   useDatosCobro,
   useGuardarDatosCobro,
 } from "../../api/cobro";
-import { useGuardadoPrevio } from "../../api/guardado";
+import { useAviso, useGuardadoPrevio } from "../../api/guardado";
 import estilos from "./DatosCobro.module.css";
 
 type Campo = keyof Datos;
@@ -31,7 +31,7 @@ export function DatosCobro() {
           {datos.isError && datos.data === undefined && <p role="alert">{datos.error.message}</p>}
           {/* Se monta con los datos ya cargados: sin efectos para copiarlos al formulario. */}
           {datos.data !== undefined && (
-            <Formulario inicial={datos.data ?? VACIOS} falloPrevio={previo.estado === "error"} />
+            <Formulario inicial={datos.data ?? VACIOS} avisar={previo.avisar} />
           )}
         </>
       )}
@@ -39,7 +39,8 @@ export function DatosCobro() {
   );
 }
 
-function Formulario({ inicial, falloPrevio }: { inicial: Datos; falloPrevio: boolean }) {
+function Formulario({ inicial, avisar }: { inicial: Datos; avisar?: () => void }) {
+  const falloPrevio = useAviso(avisar);
   const guardar = useGuardarDatosCobro();
   const [valores, setValores] = useState<Datos>({
     banco: inicial.banco,

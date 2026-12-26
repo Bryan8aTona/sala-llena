@@ -587,3 +587,27 @@ test("si el guardado falla antes de volver, avisa al volver una sola vez", async
   await screen.findByLabelText("Banco");
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+// RNF-2: lo guardado, con la CLABE, no se queda en memoria al cerrar sesión.
+test("al cerrar sesión se olvida lo guardado", async () => {
+  servidorFalso({
+    ...SESION,
+    [`GET ${RUTA}`]: LEIDOS,
+    [`PUT ${RUTA}`]: { status: 200, cuerpo: GUARDADOS },
+    "DELETE /api/admin/sesion/": { status: 204 },
+  });
+  const consultas = abrir();
+  await screen.findByLabelText("Banco");
+  fireEvent.click(guardar());
+  await screen.findByText("Guardamos tus datos de cobro.");
+
+  fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+  await screen.findByLabelText("Usuario");
+  await waitFor(() => expect(consultas.isMutating()).toBe(0));
+
+  const enMemoria = consultas
+    .getMutationCache()
+    .getAll()
+    .map((m) => m.state);
+  expect(JSON.stringify(enMemoria)).not.toContain(CLABE);
+});

@@ -8,7 +8,7 @@ import {
   useEditarEvento,
   useEvento,
 } from "../../api/eventos";
-import { useGuardadoPrevio } from "../../api/guardado";
+import { useAviso, useGuardadoPrevio } from "../../api/guardado";
 import { EstadoEvento } from "../../componentes/EstadoEvento";
 import estilos from "./EventoDetalle.module.css";
 import { FormularioEvento } from "./FormularioEvento";
@@ -40,7 +40,7 @@ function Carga({ id }: { id: number }) {
   if (evento.data === null) {
     return <NoEncontrada />;
   }
-  return <Contenido evento={evento.data} falloPrevio={previo.estado === "error"} />;
+  return <Contenido evento={evento.data} avisar={previo.avisar} />;
 }
 
 const AVISOS: Record<AccionEvento, string> = {
@@ -50,12 +50,12 @@ const AVISOS: Record<AccionEvento, string> = {
   cerrar: "Cerraste los apartados.",
 };
 
-function Contenido({ evento, falloPrevio }: { evento: Evento; falloPrevio: boolean }) {
+function Contenido({ evento, avisar }: { evento: Evento; avisar?: () => void }) {
   const editar = useEditarEvento(evento.id);
   const accion = useAccionEvento(evento.id);
   const [guardado, setGuardado] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
-  const [sinConfirmar, setSinConfirmar] = useState(falloPrevio);
+  const [sinConfirmar, setSinConfirmar] = useState(useAviso(avisar));
 
   function ejecutar(nombre: AccionEvento) {
     setAviso(null);

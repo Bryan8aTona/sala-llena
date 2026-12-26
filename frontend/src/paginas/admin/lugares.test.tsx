@@ -355,6 +355,10 @@ function conCupo(alGuardar?: Parameters<typeof servidorFalso>[0][string]) {
   const falso = servidorFalso({
     ...SESION,
     ...EVENTO,
+    "GET /api/admin/eventos/": {
+      status: 200,
+      cuerpo: [EVENTO["GET /api/admin/eventos/7/"].cuerpo],
+    },
     [`GET ${RUTA}`]: () => ({ status: 200, cuerpo: general(servidor.cupo) }),
     [`PUT ${RUTA}`]:
       alGuardar ??
@@ -521,4 +525,24 @@ test("lugares: la respuesta de la cuenta anterior no llega a la nueva", async ()
 
   expect(screen.getByRole("heading", { name: "No encontramos esta página" })).toBeDefined();
   expect(screen.queryByLabelText("Cupo (lugares)")).toBeNull();
+});
+
+test("un fallo que no llegó a verse porque la pantalla cargaba se avisa la siguiente vez", async () => {
+  conCupo({ status: 400, cuerpo: { cupo: ["Revisa el cupo."] } });
+  const consultas = abrir();
+  const soltarPut = retener("PUT");
+  await guardarSinEsperar();
+  await salir();
+  soltarPut();
+  await terminado(consultas);
+  const soltarGet = retener("GET", RUTA);
+  await volver();
+  await screen.findByText("Cargando…");
+
+  fireEvent.click(await enlace("Sala llena"));
+  soltarGet();
+  fireEvent.click(await enlace("Función privada"));
+  await volver();
+
+  expect((await screen.findByRole("alert")).textContent).toBe(SIN_CONFIRMAR);
 });

@@ -7,9 +7,9 @@ import {
   useMutationState,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { ErrorApi } from "./errores";
-import { type Cuenta, claveSesion, conRed } from "./sesion";
+import { CLAVE_GUARDADOS, type Cuenta, claveSesion, conRed } from "./sesion";
 
 /** `avisado`: su fallo ya se le mostró a la persona. */
 type AlEnviar = { usuario?: string; avisado: boolean };
@@ -18,7 +18,7 @@ const cuentaActual = (consultas: QueryClient) =>
   consultas.getQueryData<Cuenta | null>(claveSesion)?.usuario;
 
 // Con la cuenta en la clave, ninguna ve el guardado de otra (RNF-2).
-const claveGuardar = (clave: QueryKey, usuario?: string) => ["guardar", usuario, ...clave];
+const claveGuardar = (clave: QueryKey, usuario?: string) => [CLAVE_GUARDADOS, usuario, ...clave];
 
 type Guardado<TDatos, TVariables> = {
   /** Qué se guarda: con ella lo encuentra `useGuardadoPrevio`. */
@@ -121,18 +121,26 @@ export function useGuardadoPrevio<TDatos = unknown>(clave: QueryKey) {
     estados.some((guardado) => guardado.status === uno),
   );
 
-  useEffect(() => {
-    // Con otro todavía en curso, el aviso aún no se muestra.
-    if (estado !== "error") {
-      return;
-    }
+  const darPorAvisado = useCallback(() => {
     for (const { state } of previos) {
       if (state.status === "error" && state.context) {
         (state.context as AlEnviar).avisado = true;
       }
     }
-  }, [previos, estado]);
+  }, [previos]);
 
   const datos = estados.find((guardado) => guardado.status === "success")?.data;
-  return { estado, datos: datos as TDatos | undefined };
+  return {
+    estado,
+    datos: datos as TDatos | undefined,
+    /** Si hay un fallo que avisar; lo llama con `useAviso` quien pinta el aviso. */
+    avisar: estado === "error" ? darPorAvisado : undefined,
+  };
+}
+
+/** Si toca avisar de un fallo anterior. Desde que el componente que lo llama se pinta, cuenta como
+ * avisado: mientras la pantalla carga, todavía no. */
+export function useAviso(avisar: (() => void) | undefined): boolean {
+  useEffect(() => avisar?.(), [avisar]);
+  return avisar !== undefined;
 }

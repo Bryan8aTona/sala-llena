@@ -1,6 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
-import { useGuardadoPrevio } from "../../api/guardado";
+import { useAviso, useGuardadoPrevio } from "../../api/guardado";
 import {
   type ConfigurarLugares,
   claveLugares,
@@ -49,7 +49,7 @@ function Carga({ id }: { id: number }) {
   if (lugares.data === null) {
     return <NoEncontrada />;
   }
-  return <Editor id={id} inicial={lugares.data} falloPrevio={previo.estado === "error"} />;
+  return <Editor id={id} inicial={lugares.data} avisar={previo.avisar} />;
 }
 
 type Modalidad = ConfigurarLugares["modalidad"];
@@ -106,9 +106,9 @@ function quitados(guardado: Lugares, modalidad: Modalidad | null, celdas: Celdas
 type Errores = { generales: Record<string, string>; celdas: Map<string, Record<string, string>> };
 const SIN_ERRORES: Errores = { generales: {}, celdas: new Map() };
 
-type PropsEditor = { id: number; inicial: Lugares; falloPrevio: boolean };
+type PropsEditor = { id: number; inicial: Lugares; avisar?: () => void };
 
-function Editor({ id, inicial, falloPrevio }: PropsEditor) {
+function Editor({ id, inicial, avisar }: PropsEditor) {
   const guardar = useGuardarLugares(id);
   const [guardado, setGuardado] = useState(inicial);
   const [borrador, setBorrador] = useState(() => borradorDe(inicial));
@@ -117,7 +117,7 @@ function Editor({ id, inicial, falloPrevio }: PropsEditor) {
   const [erroresTamano, setErroresTamano] = useState<Record<string, string>>({});
   const [exito, setExito] = useState(false);
   const [porEnfocar, setPorEnfocar] = useState<string | null>(null);
-  const [sinConfirmar, setSinConfirmar] = useState(falloPrevio);
+  const [sinConfirmar, setSinConfirmar] = useState(useAviso(avisar));
 
   const { modalidad, filas, columnas, celdas } = borrador;
   const elegir = useCallback((fila: number, columna: number) => setElegida({ fila, columna }), []);

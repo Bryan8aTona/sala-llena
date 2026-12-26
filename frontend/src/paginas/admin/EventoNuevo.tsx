@@ -1,6 +1,6 @@
 import { Navigate, useNavigate } from "react-router";
 import { claveEventos, type Evento, useCrearEvento } from "../../api/eventos";
-import { useGuardadoPrevio } from "../../api/guardado";
+import { useAviso, useGuardadoPrevio } from "../../api/guardado";
 import { FormularioEvento } from "./FormularioEvento";
 import estilos from "./FormularioEvento.module.css";
 
@@ -8,6 +8,7 @@ export function EventoNuevo() {
   const crear = useCrearEvento();
   const navegar = useNavigate();
   const previo = useGuardadoPrevio<Evento>(claveEventos);
+  const falloPrevio = useAviso(previo.avisar);
 
   // Se creó mientras se esperaba aquí: se abre igual que sin haber salido.
   if (previo.datos) {
@@ -22,7 +23,7 @@ export function EventoNuevo() {
         <p role="status">Guardando tu evento…</p>
       ) : (
         <>
-          {previo.estado === "error" && crear.isIdle && (
+          {falloPrevio && crear.isIdle && (
             <p className={estilos.error} role="alert">
               No pudimos confirmar si tu evento se guardó. Revisa tus eventos antes de crearlo otra
               vez.

@@ -226,11 +226,9 @@ test("editar precarga las fechas en hora de Ciudad de México y envía el PATCH"
   expect((await screen.findByRole("status")).textContent).toBe("Guardamos los cambios.");
   const envio = peticiones.find((p) => p.metodo === "PATCH");
   expect(envio?.csrf).toBe("token");
-  expect(envio?.cuerpo).toMatchObject({
-    nombre: "Nuevo",
-    inicio: "2026-07-14T20:30",
-    cierre_apartados: "2026-07-14T19:00",
-  });
+  expect(envio?.cuerpo).toMatchObject({ nombre: "Nuevo", inicio: "2026-07-14T20:30" });
+  // RN-5: el cierre que nadie tocó no se manda.
+  expect(envio?.cuerpo).not.toHaveProperty("cierre_apartados");
   poner("Nombre del evento", "Otro");
   expect(screen.queryByRole("status")).toBeNull();
 });
@@ -496,7 +494,7 @@ async function enElEvento() {
   await screen.findByRole("heading", { name: "Función privada" });
 }
 
-test("RN-5: tras cerrar apartados, guardar otro campo envía el cierre nuevo", async () => {
+test("RN-5: tras cerrar apartados, el formulario toma el cierre y guardar no lo reabre", async () => {
   const { peticiones } = servidorFalso({
     ...SESION,
     [`GET ${EVENTO}`]: { status: 200, cuerpo: publicado() },
@@ -516,11 +514,9 @@ test("RN-5: tras cerrar apartados, guardar otro campo envía el cierre nuevo", a
   poner("Nombre del evento", "Nuevo");
   tocar("Guardar");
   await screen.findByText("Guardamos los cambios.");
-  expect(enviados(peticiones, "PATCH")[0]).toMatchObject({
-    nombre: "Nuevo",
-    descripcion: "Sin guardar",
-    cierre_apartados: CERRADO_LOCAL,
-  });
+  const envio = enviados(peticiones, "PATCH")[0];
+  expect(envio).toMatchObject({ nombre: "Nuevo", descripcion: "Sin guardar" });
+  expect(envio).not.toHaveProperty("cierre_apartados");
 });
 
 test("RN-5: si cerrar se queda sin respuesta pero el servidor cerró, toma el cierre", async () => {
@@ -927,4 +923,50 @@ test("crear: la respuesta de la cuenta anterior no llega a la nueva", async () =
 
   expect(consultas.getQueryData(["eventos", 7])).toBeUndefined();
   expect(screen.getByRole("heading", { name: "Crear evento" })).toBeDefined();
+});
+
+test("RN-5: si cerrar queda sin respuesta y no se puede releer, guardar no reabre", async () => {
+  let caido = false;
+  const { peticiones } = servidorFalso({
+    ...SESION,
+    [`GET ${EVENTO}`]: () =>
+      caido ? { status: 502, cuerpo: "boom" } : { status: 200, cuerpo: publicado() },
+    [`POST ${CERRAR}`]: () => {
+      caido = true;
+      return { status: 502, cuerpo: "boom" };
+    },
+    [`PATCH ${EVENTO}`]: { status: 200, cuerpo: cerrado({ nombre: "Nuevo" }) },
+  });
+  abrir("/admin/eventos/7");
+  await enElEvento();
+  tocar("Cerrar apartados");
+  await screen.findByRole("alert");
+
+  poner("Nombre del evento", "Nuevo");
+  tocar("Guardar");
+
+  await screen.findByText("Guardamos los cambios.");
+  expect(enviados(peticiones, "PATCH")[0]).not.toHaveProperty("cierre_apartados");
+});
+
+test.each([
+  ["cambiado", "2026-07-14T18:00", "2026-07-14T18:00"],
+  ["borrado", "", null],
+])("un cierre %s sí se manda", async (_caso, escrito, esperado) => {
+  const { peticiones } = servidorFalso({
+    ...SESION,
+    [`GET ${EVENTO}`]: {
+      status: 200,
+      cuerpo: evento({ cierre_apartados: "2026-07-15T01:00:00Z" }),
+    },
+    [`PATCH ${EVENTO}`]: { status: 200, cuerpo: evento() },
+  });
+  abrir("/admin/eventos/7");
+  await enElEvento();
+
+  poner(CIERRE, escrito);
+  tocar("Guardar");
+
+  await screen.findByText("Guardamos los cambios.");
+  expect(enviados(peticiones, "PATCH")[0]).toMatchObject({ cierre_apartados: esperado });
 });
