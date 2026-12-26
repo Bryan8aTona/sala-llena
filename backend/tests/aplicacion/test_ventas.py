@@ -11,14 +11,6 @@ import pytest
 from django.db import IntegrityError, connection
 from django.db.models import Sum
 from django.test.utils import CaptureQueriesContext
-from sala_llena.aplicacion.ventas import (
-    PedidoVenta,
-    Venta,
-    VentaNoEncontrada,
-    anular_venta,
-    listar_ventas,
-    registrar_venta,
-)
 
 from sala_llena.aplicacion import ventas as casos
 from sala_llena.aplicacion.cobro import guardar_datos_cobro
@@ -34,6 +26,14 @@ from sala_llena.aplicacion.lugares import (
     PedidoNumerada,
     configurar_lugares,
     obtener_lugares,
+)
+from sala_llena.aplicacion.ventas import (
+    PedidoVenta,
+    Venta,
+    VentaNoEncontrada,
+    anular_venta,
+    listar_ventas,
+    registrar_venta,
 )
 from sala_llena.datos.apartados import Apartado, Asignacion
 from sala_llena.datos.cuentas import Cuenta
@@ -338,6 +338,27 @@ def test_el_indice_unico_es_la_ultima_defensa(  # RN-14, ADR 0004
         [],
     )
     assert guardado() == antes
+
+
+@pytest.mark.parametrize("cual", ["quitado", "de_otro_evento"])
+def test_solo_se_venden_los_lugares_activos_del_evento(
+    cuenta_a: Cuenta, cual: str
+) -> None:  # RN-26
+    evento, otro = evento_numerado(cuenta_a), evento_numerado(cuenta_a)
+    if cual == "quitado":
+        pedido_id = ids(evento)["A2"]
+        solo_a1 = [LugarPedido(ids(evento)["A1"], 0, 0, "A1", None)]
+        configurar_lugares(cuenta_a, evento.pk, PedidoNumerada(1, 3, solo_a1), AHORA)
+    else:
+        pedido_id = ids(otro)["A2"]
+
+    with pytest.raises(VentaInvalida) as excinfo:
+        registrar_venta(cuenta_a, evento.pk, pedido(lugares=[pedido_id]), AHORA)
+
+    assert excinfo.value.errores == {
+        "lugares": ["Un lugar que elegiste ya no existe. Recarga la página."]
+    }
+    assert guardado() == ([], [], [])
 
 
 # --- Repetir un envío ----------------------------------------------------------------------------

@@ -79,8 +79,8 @@ def test_la_base_acepta_los_apartados_validos(  # RN-26
 @pytest.mark.parametrize(
     ("cambios", "restriccion"),
     [
-        ({"tipo": "otro"}, "apartado_"),
-        ({"estado": "otro"}, "apartado_"),
+        ({"tipo": "otro"}, "apartado_tipo_conocido"),
+        ({**EN_LINEA, "estado": "otro"}, "apartado_estado_conocido"),
         ({"estado": "cancelado", "cancelado_por": "otro"}, "apartado_cancelado_por_conocido"),
         ({"nombre": ""}, "apartado_nombre_no_vacio"),
         ({"telefono": "55 1234567"}, "apartado_telefono_valido"),

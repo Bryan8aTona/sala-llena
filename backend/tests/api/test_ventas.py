@@ -3,17 +3,20 @@ RN-1, RN-14, RN-16, RN-26, RNF-8, RNF-10)."""
 
 import json
 from collections.abc import Callable
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
 import pytest
 from rest_framework.test import APIClient
 
+from sala_llena.aplicacion import ventas as casos
 from sala_llena.aplicacion.eventos import crear_evento
 from sala_llena.datos.apartados import Apartado
 from sala_llena.datos.cuentas import Cuenta
 from sala_llena.datos.eventos import Evento
 from sala_llena.datos.lugares import Lugar
+from sala_llena.dominio.lugares import Ocupacion
 
 pytestmark = pytest.mark.django_db
 
@@ -282,9 +285,38 @@ def test_409_con_los_lugares_ocupados(  # RN-14
     assert respuesta == {"detail": "Ya están ocupados: A1 y A2.", "lugares": ocupados}
 
 
-def test_409_sin_lugares_suficientes(pedir: Pedir, evento: Evento, general: None) -> None:  # RN-14
-    assert conflicto(pedir, evento, venta(cantidad=4)) == {
-        "detail": "Solo quedan 3 lugares libres.",
+@pytest.mark.parametrize(
+    ("vendidos", "mensaje"),
+    [
+        (0, "Solo quedan 3 lugares libres."),
+        (2, "Solo queda 1 lugar libre."),
+        (3, "Ya no quedan lugares libres."),
+    ],
+)
+def test_409_sin_lugares_suficientes(  # RN-14
+    pedir: Pedir, evento: Evento, general: None, vendidos: int, mensaje: str
+) -> None:
+    if vendidos:
+        assert pedir("POST", ruta(evento), venta(cantidad=vendidos)).status_code == 201
+
+    assert conflicto(pedir, evento, venta(clave=OTRA_CLAVE, cantidad=4)) == {
+        "detail": mensaje,
+        "lugares": [],
+    }
+
+
+def test_409_si_el_indice_unico_rechaza_el_lugar(  # RN-14, ADR 0004
+    pedir: Pedir, evento: Evento, numerada: dict[str, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert pedir("POST", ruta(evento), venta(lugares=[numerada["A1"]])).status_code == 201
+
+    def nada_ocupado(evento: Evento, ahora: datetime) -> Ocupacion:
+        return Ocupacion(frozenset(), tiene_apartados=False)
+
+    monkeypatch.setattr(casos, "ocupacion_de", nada_ocupado)
+
+    assert conflicto(pedir, evento, venta(clave=OTRA_CLAVE, lugares=[numerada["A1"]])) == {
+        "detail": "Un lugar que elegiste ya no está libre. Recarga la página.",
         "lugares": [],
     }
 
