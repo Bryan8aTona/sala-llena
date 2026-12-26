@@ -295,7 +295,7 @@ test("RN-7: «Agregar otro aparte» conserva lo escrito y usa una clave nueva", 
 test("RN-7: si se anula el del aviso, el aviso lo dice", async () => {
   await registradaConOtrosDatos();
 
-  tocar("Anular el gasto Renta");
+  tocar(/^Anular el gasto Renta,/);
   tocar("Sí, anular");
 
   expect(await texto(/Ese gasto está anulado\./)).toBeDefined();
@@ -324,17 +324,17 @@ test("RN-7: un reintento que devuelve un gasto anulado no lo anuncia como agrega
 test("RN-7: se edita en la fila y cancelar no envía nada", async () => {
   const { s } = await conRenta();
 
-  tocar("Editar el gasto Renta");
+  tocar(/^Editar el gasto Renta,/);
   expect(campo(fila("Renta"), "Concepto").value).toBe("Renta");
   expect(campo(fila("Renta"), "Monto").value).toBe("5000.00");
   await enfocado(() => campo(fila("Renta"), "Concepto"));
   poner(fila("Renta"), "Monto", "1");
   tocar("Cancelar");
 
-  await enfocado(() => boton("Editar el gasto Renta"));
+  await enfocado(() => boton(/^Editar el gasto Renta,/));
   expect(s.escrituras()).toHaveLength(0);
 
-  tocar("Editar el gasto Renta");
+  tocar(/^Editar el gasto Renta,/);
   expect(campo(fila("Renta"), "Monto").value).toBe("5000.00");
   poner(fila("Renta"), "Monto", "5500");
   tocar("Guardar");
@@ -342,7 +342,7 @@ test("RN-7: se edita en la fila y cancelar no envía nada", async () => {
   expect(await texto("Guardamos Renta: $5,500.00.")).toBeDefined();
   expect(s.escrituras()[0]?.cuerpo).toEqual({ concepto: "Renta", monto: "5500" });
   expect(screen.getByText("Total de gastos: $5,500.00")).toBeDefined();
-  await enfocado(() => boton("Editar el gasto Renta"));
+  await enfocado(() => boton(/^Editar el gasto Renta,/));
 });
 
 test("RN-7: con una fila en edición las demás no se editan", async () => {
@@ -352,15 +352,15 @@ test("RN-7: con una fila en edición las demás no se editan", async () => {
   abrir();
   await cargada();
 
-  tocar("Editar el gasto Renta");
+  tocar(/^Editar el gasto Renta,/);
 
-  expect(boton("Editar el gasto Sonido").disabled).toBe(true);
+  expect(boton(/^Editar el gasto Sonido,/).disabled).toBe(true);
 });
 
 test("RN-7: si editar falla, la fila sigue abierta con lo escrito y el error", async () => {
   const { s } = await conRenta();
   s.fallas.push({ status: 400, cuerpo: { monto: ["Usa como máximo dos decimales."] } });
-  tocar("Editar el gasto Renta");
+  tocar(/^Editar el gasto Renta,/);
   poner(fila("Renta"), "Monto", "1.555");
   tocar("Guardar");
 
@@ -376,7 +376,7 @@ test("RN-7: si editar falla, la fila sigue abierta con lo escrito y el error", a
 
 test("una recarga de la lista no pisa lo que se está escribiendo", async () => {
   const { s, consultas } = await conRenta();
-  tocar("Editar el gasto Renta");
+  tocar(/^Editar el gasto Renta,/);
   poner(fila("Renta"), "Concepto", "Renta de la sala");
   (s.todos[0] as Gasto).monto = "6000.00";
 
@@ -388,7 +388,7 @@ test("una recarga de la lista no pisa lo que se está escribiendo", async () => 
 
 test("RN-7: si se anuló en otra pestaña mientras se editaba, queda el mensaje sin la fila", async () => {
   const { s, consultas } = await conRenta();
-  tocar("Editar el gasto Renta");
+  tocar(/^Editar el gasto Renta,/);
   poner(fila("Renta"), "Monto", "1");
   (s.todos[0] as Gasto).anulado = true;
   // Aunque la lista se relea antes, la fila sigue hasta guardar.
@@ -398,7 +398,7 @@ test("RN-7: si se anuló en otra pestaña mientras se editaba, queda el mensaje 
   tocar("Guardar");
 
   expect(await texto("Este gasto está anulado y ya no se puede editar.")).toBeDefined();
-  expect(screen.queryByRole("button", { name: "Editar el gasto Renta" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Editar el gasto Renta,/ })).toBeNull();
   expect(screen.queryByRole("form", { name: "Editar el gasto Renta" })).toBeNull();
   expect(screen.getByText("Todavía no hay gastos.")).toBeDefined();
   await enfocado(titulo);
@@ -406,7 +406,7 @@ test("RN-7: si se anuló en otra pestaña mientras se editaba, queda el mensaje 
 
 test("cancelar una fila que ya salió de la lista la quita y pasa el foco al título", async () => {
   const { s, consultas } = await conRenta();
-  tocar("Editar el gasto Renta");
+  tocar(/^Editar el gasto Renta,/);
   (s.todos[0] as Gasto).anulado = true;
   await consultas.invalidateQueries();
   await texto("Total de gastos: $0.00");
@@ -424,10 +424,10 @@ test.each(["editar", "anular"])("RN-1: un 404 al %s relee la lista y lo dice", a
   (s.todos[0] as Gasto).anulado = true;
 
   if (accion === "editar") {
-    tocar("Editar el gasto Renta");
+    tocar(/^Editar el gasto Renta,/);
     tocar("Guardar");
   } else {
-    tocar("Anular el gasto Renta");
+    tocar(/^Anular el gasto Renta,/);
     tocar("Sí, anular");
   }
 
@@ -438,17 +438,17 @@ test.each(["editar", "anular"])("RN-1: un 404 al %s relee la lista y lo dice", a
 test("RNF-11: anular pide confirmación antes de llamar a la API", async () => {
   const { s } = await conRenta();
 
-  tocar("Anular el gasto Renta");
+  tocar(/^Anular el gasto Renta,/);
   expect(
     screen.getByText("¿Anular el gasto Renta de $5,000.00? Dejará de sumar en el total."),
   ).toBeDefined();
   await enfocado(() => boton("No, conservar"));
   tocar("No, conservar");
   expect(screen.queryByText(/¿Anular el gasto/)).toBeNull();
-  await enfocado(() => boton("Anular el gasto Renta"));
+  await enfocado(() => boton(/^Anular el gasto Renta,/));
   expect(s.escrituras()).toHaveLength(0);
 
-  tocar("Anular el gasto Renta");
+  tocar(/^Anular el gasto Renta,/);
   expect(s.escrituras()).toHaveLength(0);
   tocar("Sí, anular");
 
@@ -467,8 +467,8 @@ test("mientras se guarda no se puede agregar, editar ni anular", async () => {
 
   await waitFor(() => expect(boton("Guardando…").matches(":disabled")).toBe(true));
   expect(campo(alta(), "Concepto").matches(":disabled")).toBe(true);
-  expect(boton("Editar el gasto Renta").disabled).toBe(true);
-  expect(boton("Anular el gasto Renta").disabled).toBe(true);
+  expect(boton(/^Editar el gasto Renta,/).disabled).toBe(true);
+  expect(boton(/^Anular el gasto Renta,/).disabled).toBe(true);
   soltar();
   await texto("Agregamos Sonido: $800.00.");
   expect(s.escrituras()).toHaveLength(1);
@@ -508,6 +508,40 @@ test("al volver avisa de un guardado que falló sin verse", async () => {
   fireEvent.click(screen.getByRole("link", { name: "Gastos" }));
 
   expect(await texto(/No pudimos confirmar tus últimos cambios/)).toBeDefined();
+});
+
+test("dos gastos con el mismo concepto se distinguen por su monto", async () => {
+  const s = servidor();
+  s.crear("Sonido", "500");
+  s.crear("Sonido", "900");
+  abrir();
+  await cargada();
+
+  expect(boton("Editar el gasto Sonido, $500.00")).toBeDefined();
+  expect(boton("Anular el gasto Sonido, $900.00")).toBeDefined();
+});
+
+test("si la lista no se puede releer después de guardar, lo dice", async () => {
+  servidor();
+  const base = globalThis.fetch;
+  let sinLista = false;
+  vi.stubGlobal("fetch", async (entrada: Request) => {
+    if (sinLista && entrada.method === "GET" && new URL(entrada.url).pathname === RUTA) {
+      throw new TypeError("Failed to fetch");
+    }
+    return base(entrada);
+  });
+  const consultas = abrir();
+  await cargada();
+  sinLista = true;
+  llenar("Renta", "5000");
+  agregar();
+
+  expect(await texto("Agregamos Renta: $5,000.00.")).toBeDefined();
+  expect(await texto(/No pudimos actualizar la lista/)).toBeDefined();
+  sinLista = false;
+  await consultas.invalidateQueries();
+  await waitFor(() => expect(screen.queryByText(/No pudimos actualizar la lista/)).toBeNull());
 });
 
 test("un evento que no existe", async () => {

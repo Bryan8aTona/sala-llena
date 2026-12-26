@@ -51,6 +51,7 @@ function Carga({ id }: { id: number }) {
       evento={evento.data}
       lista={gastos.data}
       leidaEn={gastos.dataUpdatedAt}
+      desactualizada={gastos.isError}
       avisar={previo.avisar}
     />
   );
@@ -70,10 +71,13 @@ type PropsContenido = {
   lista: Lista;
   /** Cuándo se leyó la lista, en milisegundos. */
   leidaEn: number;
+  /** La última lectura falló: se ve la anterior. */
+  desactualizada: boolean;
   avisar?: () => void;
 };
 
-function Contenido({ evento, lista, leidaEn, avisar }: PropsContenido) {
+function Contenido(props: PropsContenido) {
+  const { evento, lista, leidaEn, desactualizada, avisar } = props;
   const agregar = useAgregarGasto(evento.id);
   const editar = useEditarGasto(evento.id);
   const anular = useAnularGasto(evento.id);
@@ -240,6 +244,12 @@ function Contenido({ evento, lista, leidaEn, avisar }: PropsContenido) {
       {aviso && (
         <p className={estilos.aviso} role="status">
           {aviso}
+        </p>
+      )}
+      {/* Sin esto, alguien podría capturar otra vez lo que sí se guardó. */}
+      {desactualizada && (
+        <p className={estilos.error} role="alert">
+          No pudimos actualizar la lista. Recarga la página antes de agregar otro.
         </p>
       )}
 
@@ -456,6 +466,8 @@ function Fila({ gasto, bloqueado, otroEnEdicion, onEditar, onAnular }: PropsFila
   const boton = useRef<HTMLButtonElement>(null);
   const [devolverFoco, setDevolverFoco] = useState(false);
   const monto = formatearMonto(gasto.monto);
+  // Con el monto, dos gastos del mismo concepto no suenan igual.
+  const cual = `${gasto.concepto}, ${monto}`;
 
   useEffect(() => {
     if (devolverFoco) {
@@ -489,7 +501,7 @@ function Fila({ gasto, bloqueado, otroEnEdicion, onEditar, onAnular }: PropsFila
             type="button"
             id={`editar-${gasto.id}`}
             className={estilos.boton}
-            aria-label={`Editar el gasto ${gasto.concepto}`}
+            aria-label={`Editar el gasto ${cual}`}
             disabled={bloqueado || otroEnEdicion}
             onClick={onEditar}
           >
@@ -498,7 +510,7 @@ function Fila({ gasto, bloqueado, otroEnEdicion, onEditar, onAnular }: PropsFila
           <button
             type="button"
             className={estilos.boton}
-            aria-label={`Anular el gasto ${gasto.concepto}`}
+            aria-label={`Anular el gasto ${cual}`}
             disabled={bloqueado}
             ref={boton}
             onClick={() => setConfirmando(true)}
