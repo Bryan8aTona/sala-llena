@@ -1,4 +1,4 @@
-"""Casos de uso de gastos: agregar, editar, anular y listar (RN-1, RN-7, RN-31).
+"""Casos de uso de gastos: agregar, editar, anular, listar y copiar (RN-1, RN-6, RN-7, RN-31).
 
 No revisan el estado del evento ni sus fechas: hay gastos antes de publicar y después de la
 función. Tampoco vencen apartados: un gasto no toca la ocupación (ADR 0004). Toda consulta pasa
@@ -144,6 +144,30 @@ def listar_gastos(cuenta: Cuenta, evento_id: int) -> ListaDeGastos:
     evento = obtener_evento(cuenta, evento_id)
     gastos = list(_del_evento(cuenta, evento).vigentes().order_by("-id"))
     return ListaDeGastos(gastos, total_de_gastos(x.monto for x in gastos))
+
+
+def copiar_gastos(cuenta: Cuenta, origen: Evento, destino: Evento, ahora: datetime) -> None:
+    """RN-6, RN-7: los gastos vigentes de `origen`, en filas nuevas de `destino` y sin clave de
+    intento. Cada copia queda en el historial de `destino` como `creado` (RN-31). Va dentro de la
+    transacción que bloqueó a `origen` (ADR 0004)."""
+    copias = Gasto.objects.bulk_create(
+        Gasto(evento=destino, concepto=gasto.concepto, monto=gasto.monto)
+        for gasto in _del_evento(cuenta, origen).vigentes().order_by("id")
+    )
+    registrar_en_historial(
+        destino,
+        [
+            Cambio(
+                Entidad.GASTO,
+                copia.pk,
+                AccionHistorial.CREADO,
+                Actor.ORGANIZADORA,
+                ahora,
+                _datos(copia.concepto, copia.monto),
+            )
+            for copia in copias
+        ],
+    )
 
 
 def _del_evento(cuenta: Cuenta, evento: Evento) -> GastoQuerySet:

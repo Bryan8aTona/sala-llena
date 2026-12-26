@@ -198,7 +198,7 @@ erDiagram
 ```
 
 - Un lugar puede tener muchas asignaciones a lo largo del tiempo, pero solo una activa.
-- Duplicar un evento (RN-6) copia su configuración, sus lugares activos y sus gastos vigentes en filas nuevas. No copia apartados, asignaciones, historial, fechas ni slug.
+- Duplicar un evento (RN-6) copia su configuración, sus lugares activos y sus gastos vigentes en filas nuevas. No copia apartados, asignaciones, historial, fechas ni slug. Cada gasto copiado lleva su propio registro `creado` en el historial del duplicado (RN-31).
 
 ## Migraciones
 

@@ -1,6 +1,7 @@
 // Cómo escriben la caché los guardados, para que todos lo hagan igual: datos de cobro, evento y
 // lugares.
 import {
+  hashKey,
   type QueryClient,
   type QueryKey,
   useMutation,
@@ -24,6 +25,9 @@ const cuentaActual = (consultas: QueryClient) =>
 // Con la cuenta en la clave, ninguna ve el guardado de otra (RNF-2).
 const claveGuardar = (clave: QueryKey, usuario?: string) => [CLAVE_GUARDADOS, usuario, ...clave];
 
+/** Sin respuesta clara (red o 5xx): el servidor pudo haber guardado. */
+export const esDudoso = (error: ErrorApi) => error.status === 0 || error.status >= 500;
+
 type Guardado<TDatos, TVariables> = {
   /** Qué se guarda: con ella lo encuentra `useGuardadoPrevio`. */
   clave: QueryKey;
@@ -34,6 +38,9 @@ type Guardado<TDatos, TVariables> = {
   releer?: { queryKey: QueryKey; queryFn: () => Promise<unknown> };
   /** Otras consultas que el guardado deja viejas. */
   relacionadas?: QueryKey[];
+  /** Ante la duda, lo que `releer` sí leyó no se pide otra vez: si esa segunda lectura fallara,
+   * el aviso diría que no se pudo actualizar. */
+  releidaBasta?: boolean;
   /** La respuesta solo se conserva si alguien está viendo la consulta. */
   soloSiSeVe?: boolean;
 };
@@ -44,14 +51,17 @@ export function useGuardar<TDatos, TVariables, TError extends ErrorApi = ErrorAp
   destino,
   releer,
   relacionadas = [],
+  releidaBasta = false,
   soloSiSeVe = false,
 }: Guardado<TDatos, TVariables>) {
   const consultas = useQueryClient();
   const seConserva = (queryKey: QueryKey) =>
     !soloSiSeVe || (consultas.getQueryCache().find({ queryKey })?.isActive() ?? false);
-  const invalidar = () =>
+  const invalidar = (menos?: QueryKey) =>
     Promise.all(
-      relacionadas.map((queryKey) => consultas.invalidateQueries({ queryKey, exact: true })),
+      relacionadas
+        .filter((queryKey) => !menos || hashKey(queryKey) !== hashKey(menos))
+        .map((queryKey) => consultas.invalidateQueries({ queryKey, exact: true })),
     );
 
   const guardado = useMutation<TDatos, TError | ErrorApi, TVariables, AlEnviar>({
@@ -74,21 +84,24 @@ export function useGuardar<TDatos, TVariables, TError extends ErrorApi = ErrorAp
       await invalidar();
     },
     onError: async (error, _enviados, alEnviar) => {
-      // Sin respuesta clara (red o 5xx) el servidor pudo haber guardado: se lee de nuevo antes de
-      // dar el guardado por terminado. Un solo intento, para no retrasar el aviso de error.
-      const dudoso = error.status === 0 || error.status >= 500;
-      if (!dudoso || cuentaActual(consultas) !== alEnviar?.usuario) {
+      // Ante la duda se lee de nuevo antes de dar el guardado por terminado. Un solo intento, para
+      // no retrasar el aviso de error.
+      if (!esDudoso(error) || cuentaActual(consultas) !== alEnviar?.usuario) {
         return;
       }
+      let leida: QueryKey | undefined;
       if (releer && seConserva(releer.queryKey)) {
         await consultas.cancelQueries({ queryKey: releer.queryKey, exact: true });
         // Si la lectura también falla, queda lo que ya había.
         await consultas
           .fetchQuery({ ...releer, staleTime: 0, retry: false, networkMode: "always" })
+          .then(() => {
+            leida = releer.queryKey;
+          })
           .catch(() => {});
       }
       // Sin esperarlas: sus reintentos retrasarían el aviso.
-      void invalidar();
+      void invalidar(releidaBasta ? leida : undefined);
     },
     onSettled: (_datos, error, _enviados, alEnviar) => {
       // Terminó con la sesión ya cambiada o caducada: lo enviado no se queda en memoria (RNF-2).
@@ -145,9 +158,12 @@ export function useGuardadoPrevio<TDatos = unknown>(clave: QueryKey) {
   }, [previos]);
 
   const datos = estados.find((guardado) => guardado.status === "success")?.data;
+  const error = estados.find((guardado) => guardado.status === "error")?.error;
   return {
     estado,
     datos: datos as TDatos | undefined,
+    /** El del fallo; no está si la sesión caducó, porque se borra con lo enviado. */
+    error: (error ?? undefined) as ErrorApi | undefined,
     /** Si hay un fallo que avisar; lo llama con `useAviso` quien pinta el aviso. */
     avisar: estado === "error" ? darPorAvisado : undefined,
   };

@@ -1,9 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useNavigate } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../../App";
 import { alExpirarSesion } from "../../api/cliente";
+import { conectarExpiracion } from "../../api/sesion";
 import { ponerCookieCsrf, retener, servidorFalso } from "../../pruebas/servidor";
 
 // Spec 0006: pantallas de eventos (RN-4, RN-5, RNF-4, RNF-5, RNF-9, RNF-10).
@@ -43,7 +44,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
   ponerCookieCsrf(null);
   alExpirarSesion(null);
+  onlineManager.setOnline(true);
 });
+
+/** El botón «Atrás» del navegador. */
+let irAtras = () => {};
+function Historial() {
+  const navegar = useNavigate();
+  irAtras = () => navegar(-1);
+  return null;
+}
 
 function abrir(ruta: string) {
   ponerCookieCsrf("token");
@@ -52,6 +62,7 @@ function abrir(ruta: string) {
     <QueryClientProvider client={consultas}>
       <MemoryRouter initialEntries={[ruta]}>
         <App />
+        <Historial />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -969,4 +980,368 @@ test.each([
 
   await screen.findByText("Guardamos los cambios.");
   expect(enviados(peticiones, "PATCH")[0]).toMatchObject({ cierre_apartados: esperado });
+});
+
+// --- Duplicar (spec 0008, RN-6) ---
+
+const DUPLICAR = `${EVENTO}duplicar/`;
+const NUEVO = `${LISTA}9/`;
+const AVISO_DUPLICADO =
+  "Este es tu evento duplicado. Ponle fecha de inicio y revisa sus datos antes de publicarlo.";
+const BUSCA_EL_BORRADOR =
+  "No pudimos confirmar si se duplicó. Busca un borrador nuevo sin fecha en tus eventos antes de intentarlo otra vez.";
+const NI_ACTUALIZAR =
+  "No pudimos confirmar si se duplicó ni actualizar tus eventos. Recarga la página antes de intentarlo otra vez.";
+const SIN_CONEXION =
+  "No hay conexión. Cuando vuelva, revisa si ya hay un borrador nuevo antes de intentarlo otra vez.";
+
+const duplicado = (extra: Record<string, unknown> = {}) =>
+  evento({ id: 9, inicio: null, ...extra });
+const DOS_EVENTOS = [evento({ id: 1, nombre: "Uno" }), evento()];
+
+/** La lista con «Uno» y «Función privada»; duplicar esta última responde `respuesta`. */
+function paraDuplicar(
+  respuesta: { status: number; cuerpo?: unknown } = { status: 201, cuerpo: duplicado() },
+  lista: () => { status: number; cuerpo?: unknown } = () => ({ status: 200, cuerpo: DOS_EVENTOS }),
+) {
+  return servidorFalso({
+    ...SESION,
+    ...COBRO,
+    [`GET ${LISTA}`]: lista,
+    [`POST ${DUPLICAR}`]: respuesta,
+    [`GET ${NUEVO}`]: { status: 200, cuerpo: duplicado() },
+  });
+}
+
+const boton = (nombre: string) => screen.getByRole("button", { name: nombre }) as HTMLButtonElement;
+const tarjeta = (nombre: string) =>
+  screen.getByRole("link", { name: nombre }).closest("li") as HTMLElement;
+const listaCargada = () => screen.findByRole("link", { name: "Uno" });
+const posts = (peticiones: { metodo: string; ruta: string }[]) =>
+  peticiones.filter((p) => p.metodo === "POST").map((p) => p.ruta);
+const lecturasDeLista = (peticiones: { metodo: string; ruta: string }[]) =>
+  peticiones.filter((p) => p.metodo === "GET" && p.ruta === LISTA).length;
+
+async function abrirListaYRetener() {
+  const consultas = abrir("/admin");
+  await listaCargada();
+  const soltar = retener("POST", DUPLICAR);
+  tocar("Duplicar Función privada");
+  await screen.findByRole("button", { name: "Duplicando… Función privada" });
+  return { consultas, soltar };
+}
+
+/** Sale de la lista y vuelve con los enlaces de la app, sin recargar. */
+async function salirYVolver() {
+  fireEvent.click(screen.getByRole("link", { name: "Crear evento" }));
+  await screen.findByRole("heading", { name: "Crear evento" });
+  irAlInicio();
+  await listaCargada();
+}
+
+test("duplicar envía un solo POST, bloquea los demás y abre el borrador con el aviso", async () => {
+  const { peticiones } = paraDuplicar();
+  const { soltar } = await abrirListaYRetener();
+
+  expect(boton("Duplicando… Función privada").disabled).toBe(true);
+  expect(boton("Duplicando… Función privada").textContent).toBe("Duplicando…");
+  expect(boton("Duplicar Uno").disabled).toBe(true);
+  fireEvent.click(boton("Duplicar Uno"));
+  soltar();
+
+  const aviso = await screen.findByText(AVISO_DUPLICADO);
+  await waitFor(() => expect(document.activeElement).toBe(aviso));
+  expect(campo("Inicio").value).toBe("");
+  expect(posts(peticiones)).toEqual([DUPLICAR]);
+});
+
+test("el botón sigue en «Duplicando…» hasta que la lista se relee y después abre", async () => {
+  const { peticiones } = paraDuplicar();
+  abrir("/admin");
+  await listaCargada();
+  const soltar = retener("GET", LISTA);
+
+  tocar("Duplicar Función privada");
+  await waitFor(() => expect(lecturasDeLista(peticiones)).toBe(2));
+
+  expect(boton("Duplicando… Función privada").disabled).toBe(true);
+  expect(screen.queryByText(AVISO_DUPLICADO)).toBeNull();
+  soltar();
+  await screen.findByText(AVISO_DUPLICADO);
+});
+
+test.each([
+  ["cambiar un campo", () => poner("Nombre del evento", "Otro")],
+  ["una acción", () => tocar("Publicar")],
+  ["guardar", () => tocar("Guardar")],
+])("el aviso del duplicado desaparece al %s", async (_caso, hacer) => {
+  paraDuplicar();
+  abrir("/admin");
+  await listaCargada();
+  tocar("Duplicar Función privada");
+  await screen.findByText(AVISO_DUPLICADO);
+
+  hacer();
+
+  expect(screen.queryByText(AVISO_DUPLICADO)).toBeNull();
+});
+
+test("el aviso del duplicado no sale si el evento ya tiene fecha de inicio", async () => {
+  servidorFalso({
+    ...SESION,
+    ...COBRO,
+    [`GET ${LISTA}`]: { status: 200, cuerpo: DOS_EVENTOS },
+    [`POST ${DUPLICAR}`]: { status: 201, cuerpo: evento({ id: 9 }) },
+    [`GET ${NUEVO}`]: { status: 200, cuerpo: evento({ id: 9 }) },
+  });
+  abrir("/admin");
+  await listaCargada();
+
+  tocar("Duplicar Función privada");
+
+  await screen.findByRole("heading", { name: "Función privada" });
+  expect(screen.queryByText(AVISO_DUPLICADO)).toBeNull();
+});
+
+test("el aviso del duplicado no sale al abrir un evento desde la lista", async () => {
+  servidorFalso({
+    ...SESION,
+    ...COBRO,
+    [`GET ${LISTA}`]: { status: 200, cuerpo: [duplicado()] },
+    [`GET ${NUEVO}`]: { status: 200, cuerpo: duplicado() },
+  });
+  abrir("/admin");
+
+  fireEvent.click(await screen.findByRole("link", { name: "Función privada" }));
+
+  await screen.findByRole("heading", { name: "Función privada" });
+  expect(screen.queryByText(AVISO_DUPLICADO)).toBeNull();
+});
+
+test.each([
+  ["un 502", { status: 502, cuerpo: "sin respuesta" }, BUSCA_EL_BORRADOR, 2],
+  ["un 404", { status: 404, cuerpo: { detail: "No encontrado." } }, "No encontrado.", 1],
+])("%s se avisa en la tarjeta tocada, con el foco", async (_caso, respuesta, mensaje, lecturas) => {
+  const { peticiones } = paraDuplicar(respuesta);
+  abrir("/admin");
+  await listaCargada();
+
+  tocar("Duplicar Función privada");
+
+  const aviso = await within(tarjeta("Función privada")).findByRole("alert");
+  expect(aviso.textContent).toBe(mensaje);
+  await waitFor(() => expect(document.activeElement).toBe(aviso));
+  // Junto al botón y antes de él.
+  expect(aviso.nextElementSibling).toBe(boton("Duplicar Función privada"));
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect(boton("Duplicar Función privada").disabled).toBe(false);
+  expect(boton("Duplicar Uno").disabled).toBe(false);
+  expect(lecturasDeLista(peticiones)).toBeGreaterThanOrEqual(lecturas);
+});
+
+test("tras un fallo dudoso no deja duplicar hasta releer la lista", async () => {
+  const { peticiones } = paraDuplicar({ status: 502, cuerpo: "boom" });
+  abrir("/admin");
+  await listaCargada();
+  const soltar = retener("GET", LISTA);
+
+  tocar("Duplicar Función privada");
+  await waitFor(() => expect(lecturasDeLista(peticiones)).toBe(2));
+
+  expect(boton("Duplicando… Función privada").disabled).toBe(true);
+  expect(boton("Duplicar Uno").disabled).toBe(true);
+  expect(screen.queryByRole("alert")).toBeNull();
+  soltar();
+  await screen.findByText(BUSCA_EL_BORRADOR);
+});
+
+test("si tampoco se puede releer la lista, pide recargar", async () => {
+  let caida = false;
+  paraDuplicar({ status: 502, cuerpo: "boom" }, () =>
+    caida ? { status: 502, cuerpo: "boom" } : { status: 200, cuerpo: DOS_EVENTOS },
+  );
+  abrir("/admin");
+  await listaCargada();
+  caida = true;
+
+  tocar("Duplicar Función privada");
+
+  const aviso = await within(tarjeta("Función privada")).findByRole("alert");
+  expect(aviso.textContent).toBe(NI_ACTUALIZAR);
+});
+
+test("sin conexión lo dice y no pide recargar", async () => {
+  let caida = false;
+  paraDuplicar({ status: 502, cuerpo: "boom" }, () =>
+    caida ? { status: 502, cuerpo: "boom" } : { status: 200, cuerpo: DOS_EVENTOS },
+  );
+  const { soltar } = await abrirListaYRetener();
+  caida = true;
+
+  act(() => onlineManager.setOnline(false));
+  soltar();
+
+  const aviso = await within(tarjeta("Función privada")).findByRole("alert");
+  expect(aviso.textContent).toBe(SIN_CONEXION);
+});
+
+test("volver con un duplicado en curso espera y ofrece abrirlo sin cambiar de pantalla", async () => {
+  const { peticiones } = paraDuplicar();
+  const { soltar } = await abrirListaYRetener();
+
+  await salirYVolver();
+
+  expect(screen.getByRole("status").textContent).toBe("Duplicando tu evento…");
+  expect(boton("Duplicar Uno").disabled).toBe(true);
+  expect(boton("Duplicar Función privada").disabled).toBe(true);
+  soltar();
+
+  const hecho = await screen.findByText("Duplicamos Función privada.");
+  // Con la lista desplazada quedaría fuera de la pantalla: toma el foco.
+  await waitFor(() => expect(document.activeElement).toBe(hecho.closest('[role="status"]')));
+  expect(screen.getByRole("heading", { name: "Tus eventos" })).toBeDefined();
+  expect(boton("Duplicar Uno").disabled).toBe(false);
+  fireEvent.click(screen.getByRole("link", { name: "Abrir el duplicado" }));
+  await screen.findByText(AVISO_DUPLICADO);
+  expect(posts(peticiones)).toEqual([DUPLICAR]);
+});
+
+test.each([
+  ["con la persona de vuelta", true, { status: 502, cuerpo: "boom" }, BUSCA_EL_BORRADOR],
+  ["antes de que vuelva", false, { status: 502, cuerpo: "boom" }, BUSCA_EL_BORRADOR],
+  [
+    "antes de que vuelva",
+    false,
+    { status: 404, cuerpo: { detail: "No encontrado." } },
+    // Lejos de la tarjeta, el mensaje del servidor solo no diría qué falló.
+    "No pudimos duplicar tu evento. No encontrado.",
+  ],
+])(
+  "si duplicar falla %s, avisa arriba de la lista una sola vez",
+  async (_caso, vuelveAntes, respuesta, mensaje) => {
+    paraDuplicar(respuesta);
+    const { consultas, soltar } = await abrirListaYRetener();
+    fireEvent.click(screen.getByRole("link", { name: "Crear evento" }));
+    await screen.findByRole("heading", { name: "Crear evento" });
+    if (vuelveAntes) {
+      irAlInicio();
+      await screen.findByText("Duplicando tu evento…");
+      soltar();
+    } else {
+      soltar();
+      await terminado(consultas);
+      irAlInicio();
+    }
+
+    const aviso = await screen.findByRole("alert");
+    expect(aviso.textContent).toBe(mensaje);
+    expect(aviso.closest("li")).toBeNull();
+    // Con la lista desplazada quedaría fuera de la pantalla: toma el foco.
+    await waitFor(() => expect(document.activeElement).toBe(aviso));
+
+    await salirYVolver();
+    expect(screen.queryByRole("alert")).toBeNull();
+  },
+);
+
+test("duplicar otra vez quita los avisos de la visita anterior", async () => {
+  paraDuplicar();
+  const { soltar } = await abrirListaYRetener();
+  await salirYVolver();
+  soltar();
+  await screen.findByText("Duplicamos Función privada.");
+  const soltarOtro = retener("POST", DUPLICAR);
+
+  tocar("Duplicar Función privada");
+
+  await screen.findByRole("button", { name: "Duplicando… Función privada" });
+  expect(screen.queryByText("Duplicamos Función privada.")).toBeNull();
+  soltarOtro();
+});
+
+test("con un duplicado en curso, «Crear evento» muestra su formulario y no lo abre", async () => {
+  paraDuplicar();
+  const { consultas, soltar } = await abrirListaYRetener();
+
+  fireEvent.click(screen.getByRole("link", { name: "Crear evento" }));
+  await screen.findByRole("heading", { name: "Crear evento" });
+  expect(campo("Nombre del evento").value).toBe("");
+  soltar();
+  await terminado(consultas);
+
+  expect(screen.getByRole("heading", { name: "Crear evento" })).toBeDefined();
+});
+
+test("el aviso del duplicado no vuelve con «Atrás»", async () => {
+  paraDuplicar();
+  abrir("/admin");
+  await listaCargada();
+  tocar("Duplicar Función privada");
+  await screen.findByText(AVISO_DUPLICADO);
+  irAlInicio();
+  await listaCargada();
+
+  act(() => irAtras());
+
+  await screen.findByRole("heading", { name: "Función privada" });
+  expect(screen.queryByText(AVISO_DUPLICADO)).toBeNull();
+});
+
+test("un fallo sin ver no se da por avisado mientras la lista carga", async () => {
+  paraDuplicar({ status: 502, cuerpo: "boom" });
+  const { consultas, soltar } = await abrirListaYRetener();
+  fireEvent.click(screen.getByRole("link", { name: "Crear evento" }));
+  await screen.findByRole("heading", { name: "Crear evento" });
+  soltar();
+  await terminado(consultas);
+  // Como si la lista ya hubiera salido de la memoria.
+  consultas.removeQueries({ queryKey: ["eventos"], exact: true });
+  const soltarLista = retener("GET", LISTA);
+
+  irAlInicio();
+  await screen.findByText("Cargando…");
+  fireEvent.click(screen.getByRole("link", { name: "Crear evento" }));
+  await screen.findByRole("heading", { name: "Crear evento" });
+  irAlInicio();
+  soltarLista();
+
+  expect((await screen.findByRole("alert")).textContent).toBe(BUSCA_EL_BORRADOR);
+});
+
+test("si la sesión caducó mientras duplicaba, al volver a entrar pide revisar", async () => {
+  servidorFalso({
+    ...SESION,
+    ...COBRO,
+    [`GET ${LISTA}`]: { status: 200, cuerpo: DOS_EVENTOS },
+    [`POST ${DUPLICAR}`]: { status: 401, cuerpo: { detail: "Tu sesión caducó." } },
+    "POST /api/admin/sesion/": { status: 200, cuerpo: { usuario: "ana", nombre: "Ana" } },
+  });
+  const consultas = abrir("/admin");
+  conectarExpiracion(consultas);
+  await listaCargada();
+
+  tocar("Duplicar Función privada");
+  fireEvent.change(await screen.findByLabelText("Usuario"), { target: { value: "ana" } });
+  poner("Contraseña", "x");
+  tocar("Entrar");
+  await listaCargada();
+
+  expect((await screen.findByRole("alert")).textContent).toBe(BUSCA_EL_BORRADOR);
+});
+
+test("tras releer la lista no la pide otra vez: el aviso no cambia", async () => {
+  let lecturas = 0;
+  const { peticiones } = paraDuplicar({ status: 502, cuerpo: "boom" }, () => {
+    lecturas += 1;
+    return lecturas <= 2 ? { status: 200, cuerpo: DOS_EVENTOS } : { status: 502, cuerpo: "boom" };
+  });
+  const consultas = abrir("/admin");
+  await listaCargada();
+
+  tocar("Duplicar Función privada");
+
+  await screen.findByText(BUSCA_EL_BORRADOR);
+  await waitFor(() => expect(consultas.isFetching()).toBe(0));
+  expect(lecturasDeLista(peticiones)).toBe(2);
+  expect(screen.getByRole("alert").textContent).toBe(BUSCA_EL_BORRADOR);
 });

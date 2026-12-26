@@ -258,6 +258,45 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: ''
+  /api/admin/eventos/{id}/duplicar/:
+    post:
+      operationId: eventos_duplicar_create
+      summary: Duplicar un evento
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - eventos
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evento'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
   /api/admin/eventos/{id}/gastos/:
     get:
       operationId: eventos_gastos_retrieve

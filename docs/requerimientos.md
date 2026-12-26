@@ -40,8 +40,8 @@ Fuente: `docs/brief.md`. Las horas se guardan en UTC y se muestran en hora de la
 - **Casos borde:** «cerrar apartados» solo aplica con el evento publicado o en pausa, y si los apartados ya están cerrados por fecha no cambia nada (no se mueve un cierre pasado); un evento publicado con el inicio ya pasado tiene los apartados cerrados; la fecha de cierre no puede ser posterior al inicio, y sin fecha de inicio no puede haber fecha de cierre (quitar el inicio de un evento con cierre se rechaza); después del cierre no se crean apartados en línea, pero los existentes siguen pudiendo avisar, cancelarse y confirmarse; mover la fecha de cierre a futuro (sin pasar del inicio) reabre los apartados.
 
 ### RN-6: Duplicar evento
-- **Regla:** Duplicar crea un evento en `borrador` con la misma configuración (modalidad, precios, vigencia, prórroga, pregunta de la nota, máximo por apartado), la misma cuadrícula o cupo y la misma lista de gastos.
-- **Casos borde:** no se copian apartados, ventas, llegadas, historial, fechas ni enlace público (el duplicado tiene su propio enlace); los gastos copiados son independientes de los originales.
+- **Regla:** Duplicar crea un evento en `borrador` con el mismo nombre, descripción y configuración (modalidad, precios, vigencia, prórroga, pregunta de la nota, máximo por apartado), la misma cuadrícula o cupo y la misma lista de gastos.
+- **Casos borde:** se duplica un evento propio en cualquier estado; se copian solo los lugares activos y los gastos vigentes; no se copian apartados, ventas, llegadas, historial, fechas ni enlace público (el duplicado tiene su propio enlace); los gastos copiados son independientes de los originales; cada vez que se duplica se crea otro borrador.
 
 ### RN-7: Gastos
 - **Regla:** Cada evento tiene una lista de gastos (concepto y monto), por ejemplo la renta. El total de gastos es la suma de los gastos vigentes.

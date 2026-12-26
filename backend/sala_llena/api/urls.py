@@ -8,6 +8,7 @@ from django.urls import URLPattern, URLResolver, path
 from sala_llena.api.cobro import VistaDatosCobro
 from sala_llena.api.eventos import (
     VistaCerrar,
+    VistaDuplicar,
     VistaEvento,
     VistaEventos,
     VistaPausar,
@@ -28,6 +29,7 @@ urlpatterns: list[URLPattern | URLResolver] = [
     path("admin/eventos/<int:pk>/pausar/", VistaPausar.as_view(), name="admin-evento-pausar"),
     path("admin/eventos/<int:pk>/reanudar/", VistaReanudar.as_view(), name="admin-evento-reanudar"),
     path("admin/eventos/<int:pk>/cerrar/", VistaCerrar.as_view(), name="admin-evento-cerrar"),
+    path("admin/eventos/<int:pk>/duplicar/", VistaDuplicar.as_view(), name="admin-evento-duplicar"),
     path(
         "admin/eventos/<int:pk>/lugares/",
         VistaLugaresEvento.as_view(),
