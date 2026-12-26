@@ -1,6 +1,7 @@
 // Cómo escriben la caché los guardados, para que todos lo hagan igual: datos de cobro, evento y
 // lugares.
 import {
+  hashKey,
   type QueryClient,
   type QueryKey,
   useMutation,
@@ -37,6 +38,9 @@ type Guardado<TDatos, TVariables> = {
   releer?: { queryKey: QueryKey; queryFn: () => Promise<unknown> };
   /** Otras consultas que el guardado deja viejas. */
   relacionadas?: QueryKey[];
+  /** Ante la duda, lo que `releer` sí leyó no se pide otra vez: si esa segunda lectura fallara,
+   * el aviso diría que no se pudo actualizar. */
+  releidaBasta?: boolean;
   /** La respuesta solo se conserva si alguien está viendo la consulta. */
   soloSiSeVe?: boolean;
 };
@@ -47,14 +51,17 @@ export function useGuardar<TDatos, TVariables, TError extends ErrorApi = ErrorAp
   destino,
   releer,
   relacionadas = [],
+  releidaBasta = false,
   soloSiSeVe = false,
 }: Guardado<TDatos, TVariables>) {
   const consultas = useQueryClient();
   const seConserva = (queryKey: QueryKey) =>
     !soloSiSeVe || (consultas.getQueryCache().find({ queryKey })?.isActive() ?? false);
-  const invalidar = () =>
+  const invalidar = (menos?: QueryKey) =>
     Promise.all(
-      relacionadas.map((queryKey) => consultas.invalidateQueries({ queryKey, exact: true })),
+      relacionadas
+        .filter((queryKey) => !menos || hashKey(queryKey) !== hashKey(menos))
+        .map((queryKey) => consultas.invalidateQueries({ queryKey, exact: true })),
     );
 
   const guardado = useMutation<TDatos, TError | ErrorApi, TVariables, AlEnviar>({
@@ -82,15 +89,19 @@ export function useGuardar<TDatos, TVariables, TError extends ErrorApi = ErrorAp
       if (!esDudoso(error) || cuentaActual(consultas) !== alEnviar?.usuario) {
         return;
       }
+      let leida: QueryKey | undefined;
       if (releer && seConserva(releer.queryKey)) {
         await consultas.cancelQueries({ queryKey: releer.queryKey, exact: true });
         // Si la lectura también falla, queda lo que ya había.
         await consultas
           .fetchQuery({ ...releer, staleTime: 0, retry: false, networkMode: "always" })
+          .then(() => {
+            leida = releer.queryKey;
+          })
           .catch(() => {});
       }
       // Sin esperarlas: sus reintentos retrasarían el aviso.
-      void invalidar();
+      void invalidar(releidaBasta ? leida : undefined);
     },
     onSettled: (_datos, error, _enviados, alEnviar) => {
       // Terminó con la sesión ya cambiada o caducada: lo enviado no se queda en memoria (RNF-2).

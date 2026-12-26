@@ -70,9 +70,7 @@ function Lista({ eventos, sinActualizar, previo }: PropsLista) {
       {/* Lo de una visita anterior deja de contar al duplicar otra vez. */}
       {duplicar.isIdle && previo.estado === "pending" && <p role="status">Duplicando tu evento…</p>}
       {duplicar.isIdle && falloPrevio && (
-        <p className={estilos.error} role="alert">
-          {mensajeDeFallo(previo.error, sinActualizar)}
-        </p>
+        <Fallo mensaje={mensajeDeFallo(previo.error, sinActualizar)} />
       )}
       {duplicar.isIdle && previo.datos && (
         <div className={estilos.aviso} role="status">
@@ -130,7 +128,8 @@ function Lista({ eventos, sinActualizar, previo }: PropsLista) {
   );
 }
 
-/** Toma el foco: al releer, el borrador nuevo puede entrar arriba y sacar la tarjeta de la vista. */
+/** Toma el foco para quedar a la vista: la lista puede estar desplazada, o el borrador que se
+ * releyó puede entrar arriba y sacar la tarjeta de la pantalla. */
 function Fallo({ mensaje }: { mensaje: string }) {
   const caja = useRef<HTMLParagraphElement>(null);
   useEffect(() => caja.current?.focus(), []);

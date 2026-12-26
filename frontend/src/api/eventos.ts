@@ -95,6 +95,7 @@ export function useDuplicarEvento() {
       ),
     destino: (evento) => claveEvento(evento.id),
     releer: consultaEventos,
+    releidaBasta: true,
     relacionadas: [claveEventos],
   });
 }

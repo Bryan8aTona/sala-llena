@@ -1228,6 +1228,8 @@ test.each([
     const aviso = await screen.findByRole("alert");
     expect(aviso.textContent).toBe(mensaje);
     expect(aviso.closest("li")).toBeNull();
+    // Con la lista desplazada quedaría fuera de la pantalla: toma el foco.
+    await waitFor(() => expect(document.activeElement).toBe(aviso));
 
     await salirYVolver();
     expect(screen.queryByRole("alert")).toBeNull();
@@ -1317,4 +1319,21 @@ test("si la sesión caducó mientras duplicaba, al volver a entrar pide revisar"
   await listaCargada();
 
   expect((await screen.findByRole("alert")).textContent).toBe(BUSCA_EL_BORRADOR);
+});
+
+test("tras releer la lista no la pide otra vez: el aviso no cambia", async () => {
+  let lecturas = 0;
+  const { peticiones } = paraDuplicar({ status: 502, cuerpo: "boom" }, () => {
+    lecturas += 1;
+    return lecturas <= 2 ? { status: 200, cuerpo: DOS_EVENTOS } : { status: 502, cuerpo: "boom" };
+  });
+  const consultas = abrir("/admin");
+  await listaCargada();
+
+  tocar("Duplicar Función privada");
+
+  await screen.findByText(BUSCA_EL_BORRADOR);
+  await waitFor(() => expect(consultas.isFetching()).toBe(0));
+  expect(lecturasDeLista(peticiones)).toBe(2);
+  expect(screen.getByRole("alert").textContent).toBe(BUSCA_EL_BORRADOR);
 });
