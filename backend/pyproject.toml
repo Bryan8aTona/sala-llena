@@ -31,6 +31,10 @@ select = ["E", "W", "F", "I", "B", "UP", "DJ", "SIM", "RUF"]
 # RUF001-003 marcan como ambiguos caracteres normales del español («», –).
 ignore = ["E501", "RUF001", "RUF002", "RUF003"]
 
+# Sin esto, un módulo que aún no existe (prueba antes que código) se ordena como de terceros.
+[tool.ruff.lint.isort]
+known-first-party = ["sala_llena", "config"]
+
 # Las migraciones son código generado por Django.
 [tool.ruff.lint.per-file-ignores]
 "**/migrations/*.py" = ["RUF012"]
