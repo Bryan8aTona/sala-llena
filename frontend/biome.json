@@ -17,9 +17,28 @@
       "correctness": {
         "useHookAtTopLevel": "error",
         "useExhaustiveDependencies": "error"
+      },
+      "style": {
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "paths": {
+              "@tanstack/react-query": {
+                "importNames": ["useMutation", "*"],
+                "message": "Guarda con useGuardar (src/api/guardado.ts): useMutation se salta la escritura común de la caché."
+              }
+            }
+          }
+        }
       }
     }
   },
+  "overrides": [
+    {
+      "includes": ["src/api/guardado.ts", "src/api/sesion.ts"],
+      "linter": { "rules": { "style": { "noRestrictedImports": "off" } } }
+    }
+  ],
   "assist": {
     "enabled": true,
     "actions": { "source": { "organizeImports": "on" } }
