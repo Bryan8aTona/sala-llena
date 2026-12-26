@@ -225,10 +225,14 @@ export interface components {
             lugares?: components["schemas"]["LugarPedido"][];
             cupo?: number;
         };
-        /** @description 409: `lugares` son los `id` ocupados; va vacía cuando no aplica. */
+        /**
+         * @description 409: `lugares` son los `id` ocupados (vacía cuando no aplica). `venta` es la que ya se
+         *     registró con esa clave y otros datos; nula en los demás casos.
+         */
         ConflictoVenta: {
             detail: string;
             lugares: number[];
+            venta: components["schemas"]["Venta"] | null;
         };
         /** @description `nombre` y `precio_base` son obligatorios; el resto, opcional. */
         CrearEvento: {

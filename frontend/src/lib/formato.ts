@@ -69,3 +69,14 @@ export function aFechaLocal(fecha: string): string {
   );
   return `${campos.year}-${campos.month}-${campos.day}T${campos.hour}:${campos.minute}`;
 }
+
+/** `K7Q4RT` se muestra `K7Q-4RT` (RN-19). */
+export function formatearReferencia(referencia: string): string {
+  return `${referencia.slice(0, 3)}-${referencia.slice(3)}`;
+}
+
+/** Un texto que no es entero se manda tal cual: el servidor dice qué corregir. */
+export function entero(texto: string): number {
+  const limpio = texto.trim();
+  return (/^\d+$/.test(limpio) ? Number(limpio) : texto) as number;
+}

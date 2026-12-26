@@ -19,7 +19,7 @@ import {
   conPasillo,
   desdeLugares,
 } from "../../lib/cuadricula";
-import { formatearMonto } from "../../lib/formato";
+import { entero, formatearMonto } from "../../lib/formato";
 import estilos from "./EditorLugares.module.css";
 import { NoEncontrada } from "./MarcoAdmin";
 
@@ -74,11 +74,6 @@ function borradorDe(lugares: Lugares) {
 function dimension(texto: string): number | null {
   const numero = Number(texto);
   return Number.isInteger(numero) && numero >= 1 && numero <= 50 ? numero : null;
-}
-
-// Lo que no es entero se manda tal cual: el servidor dice qué corregir.
-function entero(texto: string): number {
-  return (/^\d+$/.test(texto.trim()) ? Number(texto) : texto) as number;
 }
 
 function precioVisible(precio: string): string | undefined {

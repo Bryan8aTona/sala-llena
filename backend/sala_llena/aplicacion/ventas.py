@@ -50,6 +50,15 @@ class VentaNoEncontrada(Exception):
     """No hay una venta con ese id en el evento (o es de otra cuenta, o es un apartado en línea)."""
 
 
+class VentaYaRegistrada(VentaEnConflicto):
+    """La clave ya es de una venta con otros datos. Lleva esa venta (vigente o anulada), para que
+    la pantalla la muestre en vez de registrar otra."""
+
+    def __init__(self, venta: "Venta") -> None:
+        super().__init__(MENSAJE_OTROS_DATOS)
+        self.venta = venta
+
+
 @dataclass(frozen=True)
 class PedidoVenta:
     """`lugares` es de la modalidad numerada y `cantidad` de la general; la otra se ignora porque
@@ -193,7 +202,7 @@ def _repetida(cuenta: Cuenta, evento: Evento, previa: Apartado, pedido: PedidoVe
         pedido.telefono,
     )
     if not (mismos and iguales):
-        raise VentaEnConflicto(MENSAJE_OTROS_DATOS)
+        raise VentaYaRegistrada(venta)
     return venta
 
 

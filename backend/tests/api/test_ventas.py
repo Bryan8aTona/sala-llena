@@ -269,6 +269,7 @@ def test_409_sin_lugares_configurados(pedir: Pedir, evento: Evento) -> None:  # 
     assert conflicto(pedir, evento, venta()) == {
         "detail": "Configura los lugares del evento.",
         "lugares": [],
+        "venta": None,
     }
 
 
@@ -282,7 +283,11 @@ def test_409_con_los_lugares_ocupados(  # RN-14
         pedir, evento, venta(clave=OTRA_CLAVE, lugares=[numerada["A3"], *ocupados])
     )
 
-    assert respuesta == {"detail": "Ya están ocupados: A1 y A2.", "lugares": ocupados}
+    assert respuesta == {
+        "detail": "Ya están ocupados: A1 y A2.",
+        "lugares": ocupados,
+        "venta": None,
+    }
 
 
 @pytest.mark.parametrize(
@@ -302,6 +307,7 @@ def test_409_sin_lugares_suficientes(  # RN-14
     assert conflicto(pedir, evento, venta(clave=OTRA_CLAVE, cantidad=4)) == {
         "detail": mensaje,
         "lugares": [],
+        "venta": None,
     }
 
 
@@ -318,17 +324,20 @@ def test_409_si_el_indice_unico_rechaza_el_lugar(  # RN-14, ADR 0004
     assert conflicto(pedir, evento, venta(clave=OTRA_CLAVE, lugares=[numerada["A1"]])) == {
         "detail": "Un lugar que elegiste ya no está libre. Recarga la página.",
         "lugares": [],
+        "venta": None,
     }
 
 
 def test_409_con_la_misma_clave_y_otros_datos(  # RN-26
     pedir: Pedir, evento: Evento, general: None
 ) -> None:
-    assert pedir("POST", ruta(evento), venta()).status_code == 201
+    original = pedir("POST", ruta(evento), venta())
+    assert original.status_code == 201
 
     assert conflicto(pedir, evento, venta(nombre="Otra persona")) == {
         "detail": "Esta venta ya se registró con otros datos. Revisa la lista de ventas.",
         "lugares": [],
+        "venta": original.json(),
     }
 
 

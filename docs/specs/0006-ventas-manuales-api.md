@@ -92,10 +92,10 @@ La modalidad la decide el evento, no el cuerpo; por eso el caso de uso revisa qu
 | 409 | Evento sin lugares configurados | «Configura los lugares del evento.» |
 | 409 | Numerada, lugares ocupados | «Ya están ocupados: A3 y B4.» · «Ya está ocupado: A3.» |
 | 409 | General, faltan lugares | «Solo quedan 3 lugares libres.» · «Solo queda 1 lugar libre.» · «Ya no quedan lugares libres.» |
-| 409 | Misma `clave`, otros datos | «Esta venta ya se registró con otros datos. Revisa la lista de ventas.» |
+| 409 | Misma `clave`, otros datos (con `venta`) | «Esta venta ya se registró con otros datos. Revisa la lista de ventas.» |
 | 409 | El índice único rechaza la asignación (última defensa) | «Un lugar que elegiste ya no está libre. Recarga la página.» |
 
-Forma del 409: `{"detail": "…", "lugares": [12, 13]}`; `lugares` va vacía cuando no aplica. Los 400 llevan una lista plana de mensajes por campo.
+Forma del 409: `{"detail": "…", "lugares": [12, 13], "venta": null}`; `lugares` va vacía cuando no aplica. `venta` es la `Venta` ya registrada con esa clave (vigente o anulada) en el caso de «otros datos», y nula en los demás, para que la pantalla la muestre en vez de registrar otra (#20). Los 400 llevan una lista plana de mensajes por campo.
 
 ### Datos
 Migración `backend/sala_llena/migrations/0005_apartados.py`, generada con `makemigrations`. Los tres modelos llevan todos los campos de `modelo-datos.md`, también los que se usan después (`token_privado`, `vence_en`, `avisado_en`, `datos_cobro`, `nota`, `llegada_en`): las restricciones y el estado efectivo dependen de varios de ellos. Cambios frente a ese documento:
@@ -190,7 +190,7 @@ No revisa el estado del evento, sus fechas, el máximo por apartado ni los lími
 - Evento numerado con la cuadrícula vacía: cualquier `id` responde «ya no existe».
 
 ## Pendiente para otros issues
-- #20: genera la `clave` al empezar cada venta, la conserva al reintentar y la renueva tras un 201 o 200. Con un 409 marca los `id` de `lugares` y refresca la cuadrícula.
+- #20: genera la `clave` al empezar cada venta, la conserva tras cualquier error y la renueva solo tras un 201 o 200, o si la persona elige registrar otra venta aparte. Con un 409 marca los `id` de `lugares` y refresca la cuadrícula; si trae `venta`, la muestra y no deja reenviar sin esa elección.
 - #25: `vencer_pendientes`, `normalizar_telefono`, la referencia y `ocupando` ya existen; `apartar` los reutiliza. También debe resolver que adelantar el inicio de un evento no deje apartados que vencen después (RN-20).
 - #29: `cancelar` es solo para `transferencia`; las ventas se anulan con su propia ruta.
 - #31: lo cobrado suma asignaciones de apartados `pagado`.
