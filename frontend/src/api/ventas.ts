@@ -69,7 +69,8 @@ const guardadoDeVentas = (id: number) => ({
 });
 
 export function useRegistrarVenta(id: number) {
-  return useGuardar<Venta, RegistrarVenta, ErrorVenta>({
+  // Un fallo de red no es un `ErrorVenta`: quien lo lee revisa la clase.
+  return useGuardar<Venta, RegistrarVenta>({
     ...guardadoDeVentas(id),
     clave: claveVentas(id),
     enviar: async (datos) => {

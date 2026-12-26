@@ -6,6 +6,7 @@ import { type Lugares, useLugares } from "../../api/lugares";
 import {
   claveAnular,
   claveVentas,
+  ErrorVenta,
   type RegistrarVenta,
   useAnularVenta,
   useRefrescarVentas,
@@ -166,6 +167,17 @@ function Contenido({ evento, lugares, ventas, avisarVenta, avisarAnulacion }: Pr
     registrar.reset();
   }
 
+  /** Quita de lo elegido los lugares con esos `id`. */
+  function soltar(ids: number[]) {
+    setBorrador((actual) => {
+      const elegidas = new Set(actual.elegidas);
+      for (const x of lugares.lugares) {
+        if (ids.includes(x.id)) elegidas.delete(clave(x.fila, x.columna));
+      }
+      return { ...actual, elegidas };
+    });
+  }
+
   function enviar(e: FormEvent) {
     e.preventDefault();
     if (previa || guardando) return;
@@ -197,18 +209,13 @@ function Contenido({ evento, lugares, ventas, avisarVenta, avisarAnulacion }: Pr
       },
       onError: (error) => {
         setErrores(error.campos);
-        setPrevia(error.previa);
         setPorEnfocar(ORDEN.find((campo) => error.campos[campo]) ?? null);
-        if (error.ocupados.length > 0) {
-          const ocupados = new Set(error.ocupados);
-          setMarcados(ocupados);
-          setBorrador((actual) => {
-            const elegidas = new Set(actual.elegidas);
-            for (const x of lugares.lugares) {
-              if (ocupados.has(x.id)) elegidas.delete(clave(x.fila, x.columna));
-            }
-            return { ...actual, elegidas };
-          });
+        if (error instanceof ErrorVenta) {
+          setPrevia(error.previa);
+          if (error.ocupados.length > 0) {
+            setMarcados(new Set(error.ocupados));
+            soltar(error.ocupados);
+          }
         }
         // Lo que se ve quedó viejo: hay lugares tomados o quitados, o una venta que no se veía.
         if (error.status === 409 || error.campos.lugares) refrescar();
@@ -357,11 +364,18 @@ function Contenido({ evento, lugares, ventas, avisarVenta, avisarAnulacion }: Pr
             {previa && (
               <Registrada
                 venta={previa}
+                enLista={ventas.some((x) => x.id === previa.id)}
                 onConservar={() => {
                   nuevoIntento();
                   setBorrador(VACIO);
                 }}
-                onOtra={nuevoIntento}
+                onOtra={() => {
+                  nuevoIntento();
+                  // Los de una venta vigente ya no se pueden vender otra vez.
+                  if (ventas.some((x) => x.id === previa.id)) {
+                    soltar(previa.lugares.map((x) => x.id));
+                  }
+                }}
               />
             )}
             <button className={estilos.principal} type="submit" disabled={previa !== null}>
@@ -396,10 +410,15 @@ function Contenido({ evento, lugares, ventas, avisarVenta, avisarAnulacion }: Pr
   );
 }
 
-type PropsRegistrada = { venta: Venta; onConservar: () => void; onOtra: () => void };
+type PropsRegistrada = {
+  venta: Venta;
+  enLista: boolean;
+  onConservar: () => void;
+  onOtra: () => void;
+};
 
 /** La clave ya es de una venta guardada con otros datos: la persona decide, nada se envía solo. */
-function Registrada({ venta, onConservar, onOtra }: PropsRegistrada) {
+function Registrada({ venta, enLista, onConservar, onOtra }: PropsRegistrada) {
   const caja = useRef<HTMLDivElement>(null);
   // Al terminar de guardar, el formulario sigue bloqueado un instante: se enfoca el aviso.
   useEffect(() => caja.current?.focus(), []);
@@ -411,14 +430,16 @@ function Registrada({ venta, onConservar, onOtra }: PropsRegistrada) {
         Esta venta ya se registró con otros datos.{" "}
         {anulada
           ? "Esa venta está anulada."
-          : "Está en la lista de abajo. Para corregirla, anúlala y registra otra aparte."}
+          : enLista
+            ? "Está en la lista de abajo. Para corregirla, anúlala y registra otra aparte."
+            : "No aparece en la lista de abajo: puede que ya se haya anulado."}
       </p>
       <p>
         Guardada: {venta.nombre}, {detalleDe(venta)}, {formatearMonto(venta.total)}.
       </p>
       <div className={estilos.acciones}>
         <button type="button" className={estilos.boton} onClick={onConservar}>
-          {anulada ? "Empezar otra venta" : "Conservar la registrada"}
+          {anulada || !enLista ? "Empezar otra venta" : "Conservar la registrada"}
         </button>
         <button type="button" className={estilos.boton} onClick={onOtra}>
           Registrar otra venta aparte
@@ -463,6 +484,7 @@ function Fila({ venta, registrada, bloqueado, onAnular }: PropsFila) {
       {confirmando ? (
         <Confirmacion
           pregunta={`¿Anular la venta de ${venta.nombre}? Sus lugares quedarán libres.`}
+          bloqueado={bloqueado}
           si="Sí, anular"
           no="No, conservar"
           onSi={() => {

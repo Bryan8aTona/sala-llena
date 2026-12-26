@@ -501,3 +501,81 @@ test("un error de carga se muestra", async () => {
 
   expect((await screen.findByRole("alert")).textContent).toContain("Algo salió mal");
 });
+
+/** La siguiente petición a una ruta llega al servidor, pero la respuesta nunca vuelve. */
+function cortarRed(fin: string) {
+  const base = globalThis.fetch;
+  let cortada = false;
+  vi.stubGlobal("fetch", async (entrada: Request) => {
+    const respuesta = await base(entrada);
+    if (!cortada && entrada.method === "POST" && new URL(entrada.url).pathname.endsWith(fin)) {
+      cortada = true;
+      throw new TypeError("Failed to fetch");
+    }
+    return respuesta;
+  });
+}
+
+test("sin conexión se puede reintentar con la misma clave", async () => {
+  const s = servidor("general");
+  cortarRed(RUTA);
+  abrir();
+  await cargada();
+  poner("Cantidad de lugares", "1");
+  poner("Nombre", "Luz");
+  registrar();
+
+  expect(await texto(/No pudimos conectar/)).toBeDefined();
+  await waitFor(() => expect(boton("Registrar venta").disabled).toBe(false));
+  registrar();
+
+  await texto("Registramos la venta de Luz: $150.00.");
+  expect(s.enviado(1).clave).toBe(s.enviado(0).clave);
+  expect(s.ventas).toHaveLength(1);
+});
+
+test("RNF-11: una confirmación abierta no anula mientras otra cosa se guarda", async () => {
+  const s = servidor("general");
+  s.vender({ clave: "x", tipo: "efectivo", nombre: "Sol", telefono: null, cantidad: 1 });
+  const soltar = retener("POST", RUTA);
+  abrir();
+  await cargada();
+  tocar(/^Anular la venta de Sol/);
+  poner("Cantidad de lugares", "1");
+  poner("Nombre", "Luz");
+  registrar();
+
+  await waitFor(() => expect(boton("Sí, anular").disabled).toBe(true));
+  soltar();
+  await texto(/Registramos la venta de Luz/);
+});
+
+test("RN-26: si la registrada deja de estar en la lista, el aviso no dice que está abajo", async () => {
+  await registradaConOtrosDatos();
+  cortarRed("/anular/");
+
+  tocar(/^Anular la venta de Luz/);
+  tocar("Sí, anular");
+
+  expect(await texto(/No aparece en la lista/)).toBeDefined();
+  expect(screen.queryByText(/Está en la lista de abajo/)).toBeNull();
+});
+
+test("RN-26: registrar otra aparte suelta los lugares que ya son de la registrada", async () => {
+  const s = servidor();
+  s.fallas.push({ status: 502, guarda: true });
+  abrir();
+  await cargada();
+  tocar("A1, libre");
+  poner("Nombre", "Luz");
+  registrar();
+  await screen.findByRole("alert");
+  await waitFor(() => expect(boton("Registrar venta").disabled).toBe(false));
+  tocar(/^A2, libre/);
+  registrar();
+  await texto(/Esta venta ya se registró con otros datos/);
+
+  tocar("Registrar otra venta aparte");
+
+  expect(screen.getByText("Elegidos: A2")).toBeDefined();
+});
