@@ -97,3 +97,4 @@ docker compose stop
 - `docker compose up` aplica las migraciones a la base local en cada arranque.
 - CSS Modules genera nombres de clase cambiantes: selecciona por etiqueta, `name`, `type` o `aria-label`.
 - Con `curl` en Git Bash, un cuerpo con acentos escrito en la línea de comandos llega en otra codificación y la API responde 400 «No pudimos leer los datos enviados.». Manda los cuerpos con acentos desde un archivo UTF-8: `curl --data-binary @cuerpo.json`.
+- `wait` se cumple con cualquier texto visible, también con el de la pantalla que todavía no se va. Al cambiar de pantalla, espera un texto que solo exista en la de destino: al volver del detalle de un evento a la lista, `wait Duplicar` y no `wait <nombre del evento>`, que también es el título del detalle.
