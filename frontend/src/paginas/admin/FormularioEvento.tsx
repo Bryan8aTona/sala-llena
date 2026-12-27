@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import type { ErrorApi } from "../../api/errores";
 import type { CrearEvento, Evento } from "../../api/eventos";
+import { ESPERANDO_CONEXION, SinConexion } from "../../componentes/SinConexion";
 import { aFechaLocal, entero } from "../../lib/formato";
 import estilos from "./FormularioEvento.module.css";
 
@@ -78,6 +79,8 @@ type Props = {
   /** Sin evento, crea; con evento, edita. */
   evento?: Evento;
   guardando: boolean;
+  /** Sin conexión, el guardado todavía no sale. */
+  enPausa: boolean;
   /** Algo más está cambiando el evento: no se puede editar ni guardar. */
   bloqueado?: boolean;
   error: ErrorApi | null;
@@ -91,6 +94,7 @@ type Props = {
 export function FormularioEvento({
   evento,
   guardando,
+  enPausa,
   bloqueado = false,
   error,
   guardado,
@@ -226,8 +230,9 @@ export function FormularioEvento({
             Guardamos los cambios.
           </p>
         )}
+        {enPausa && <SinConexion />}
         <button className={estilos.boton} type="submit" disabled={guardando || bloqueado}>
-          {guardando ? "Guardando…" : "Guardar"}
+          {enPausa ? ESPERANDO_CONEXION : guardando ? "Guardando…" : "Guardar"}
         </button>
       </fieldset>
     </form>

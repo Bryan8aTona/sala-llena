@@ -6,6 +6,7 @@ import {
   useGuardarDatosCobro,
 } from "../../api/cobro";
 import { useAviso, useGuardadoPrevio } from "../../api/guardado";
+import { ESPERANDO_CONEXION, GuardadoEnCurso, SinConexion } from "../../componentes/SinConexion";
 import estilos from "./DatosCobro.module.css";
 
 type Campo = keyof Datos;
@@ -23,7 +24,7 @@ export function DatosCobro() {
       <p className={estilos.intro}>Quien compra los verá después de apartar.</p>
       {/* Un formulario ahora saldría con lo anterior, y guardarlo revertiría el cambio. */}
       {previo.estado === "pending" ? (
-        <p role="status">Guardando tus datos de cobro…</p>
+        <GuardadoEnCurso enPausa={previo.enPausa}>Guardando tus datos de cobro…</GuardadoEnCurso>
       ) : (
         <>
           {datos.isPending && <p role="status">Cargando…</p>}
@@ -169,8 +170,9 @@ function Formulario({ inicial, avisar }: { inicial: Datos; avisar?: () => void }
             Guardamos tus datos de cobro.
           </p>
         )}
+        {guardar.isPaused && <SinConexion />}
         <button className={estilos.boton} type="submit" disabled={guardar.isPending}>
-          {guardar.isPending ? "Guardando…" : "Guardar"}
+          {guardar.isPaused ? ESPERANDO_CONEXION : guardar.isPending ? "Guardando…" : "Guardar"}
         </button>
       </fieldset>
     </form>

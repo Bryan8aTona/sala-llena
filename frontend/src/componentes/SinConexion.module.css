@@ -1,0 +1,8 @@
+.aviso {
+  max-width: 32rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radio);
+  background: var(--color-error-fondo);
+  color: var(--color-error);
+}

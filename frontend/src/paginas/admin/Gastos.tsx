@@ -16,6 +16,7 @@ import {
 import { useAviso, useGuardadoPrevio } from "../../api/guardado";
 import { type Motivo, useSinActualizar } from "../../api/lectura";
 import { Confirmacion } from "../../componentes/Confirmacion";
+import { ESPERANDO_CONEXION, GuardadoEnCurso, SinConexion } from "../../componentes/SinConexion";
 import { formatearMonto } from "../../lib/formato";
 import { nuevaClave } from "../../lib/intento";
 import estilos from "./Gastos.module.css";
@@ -38,7 +39,11 @@ function Carga({ id }: { id: number }) {
 
   // La lista y el total saldrían sin lo que se está guardando.
   if (previo.estado === "pending") {
-    return <p role="status">Guardando tus cambios en los gastos…</p>;
+    return (
+      <GuardadoEnCurso enPausa={previo.enPausa}>
+        Guardando tus cambios en los gastos…
+      </GuardadoEnCurso>
+    );
   }
   if (evento.isPending || gastos.isPending) {
     return <p role="status">Cargando…</p>;
@@ -258,8 +263,9 @@ function Contenido(props: PropsContenido) {
           {aviso}
         </p>
       )}
-      {/* Sin esto, alguien podría capturar otra vez lo que sí se guardó. */}
-      {desactualizada && (
+      {/* Sin esto, alguien podría capturar otra vez lo que sí se guardó. Mientras se guarda no hace
+          falta, y sin conexión contradiría el aviso de que el envío saldrá solo. */}
+      {desactualizada && !guardando && (
         <p className={estilos.error} role="alert">
           {SIN_ACTUALIZAR[desactualizada]}
         </p>
@@ -295,8 +301,13 @@ function Contenido(props: PropsContenido) {
               onOtro={nuevoIntento}
             />
           )}
+          {agregar.isPaused && <SinConexion />}
           <button className={estilos.principal} type="submit" disabled={registrado !== null}>
-            {agregar.isPending ? "Guardando…" : "Agregar gasto"}
+            {agregar.isPaused
+              ? ESPERANDO_CONEXION
+              : agregar.isPending
+                ? "Guardando…"
+                : "Agregar gasto"}
           </button>
         </fieldset>
       </form>
@@ -322,6 +333,7 @@ function Contenido(props: PropsContenido) {
                   errores={editar.error?.campos ?? {}}
                   error={editar.error?.message}
                   guardando={editar.isPending}
+                  enPausa={editar.isPaused}
                   bloqueado={guardando}
                   onGuardar={(cambios) => guardarEdicion(gasto, cambios)}
                   onCancelar={() => cancelarEdicion(gasto)}
@@ -331,6 +343,7 @@ function Contenido(props: PropsContenido) {
                   gasto={gasto}
                   bloqueado={guardando}
                   otroEnEdicion={editando !== null}
+                  enPausa={anular.isPaused && anular.variables === gasto.id}
                   onEditar={() => {
                     limpiarMensajes();
                     setEditando(gasto);
@@ -425,13 +438,15 @@ type PropsEdicion = {
   /** El error del último guardado, si no es de un campo. */
   error?: string;
   guardando: boolean;
+  /** Sin conexión, el guardado todavía no sale. */
+  enPausa: boolean;
   bloqueado: boolean;
   onGuardar: (cambios: EditarGasto) => void;
   onCancelar: () => void;
 };
 
 function Edicion(props: PropsEdicion) {
-  const { gasto, errores, error, guardando, bloqueado, onGuardar, onCancelar } = props;
+  const { gasto, errores, error, guardando, enPausa, bloqueado, onGuardar, onCancelar } = props;
   const [valores, setValores] = useState({ concepto: gasto.concepto, monto: gasto.monto });
   /** Los campos que ya se mandaron: sin respuesta, pudieron guardarse. */
   const enviados = useRef(new Set<keyof Campos>());
@@ -468,9 +483,10 @@ function Edicion(props: PropsEdicion) {
             {error}
           </p>
         )}
+        {enPausa && <SinConexion />}
         <div className={estilos.acciones}>
           <button type="submit" className={estilos.boton}>
-            {guardando ? "Guardando…" : "Guardar"}
+            {enPausa ? ESPERANDO_CONEXION : guardando ? "Guardando…" : "Guardar"}
           </button>
           <button type="button" className={estilos.boton} onClick={onCancelar}>
             Cancelar
@@ -485,11 +501,14 @@ type PropsFila = {
   gasto: Gasto;
   bloqueado: boolean;
   otroEnEdicion: boolean;
+  /** Su anulación espera a que vuelva la conexión. */
+  enPausa: boolean;
   onEditar: () => void;
   onAnular: () => void;
 };
 
-function Fila({ gasto, bloqueado, otroEnEdicion, onEditar, onAnular }: PropsFila) {
+function Fila(props: PropsFila) {
+  const { gasto, bloqueado, otroEnEdicion, enPausa, onEditar, onAnular } = props;
   const [confirmando, setConfirmando] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
   const [devolverFoco, setDevolverFoco] = useState(false);
@@ -508,6 +527,7 @@ function Fila({ gasto, bloqueado, otroEnEdicion, onEditar, onAnular }: PropsFila
     <>
       <p className={estilos.concepto}>{gasto.concepto}</p>
       <p>{monto}</p>
+      {enPausa && <SinConexion />}
       {confirmando ? (
         <Confirmacion
           pregunta={`¿Anular el gasto ${gasto.concepto} de ${monto}? Dejará de sumar en el total.`}

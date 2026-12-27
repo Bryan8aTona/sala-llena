@@ -17,6 +17,7 @@ import {
 } from "../../api/ventas";
 import { Confirmacion } from "../../componentes/Confirmacion";
 import { type CeldaVista, Cuadricula } from "../../componentes/Cuadricula";
+import { ESPERANDO_CONEXION, GuardadoEnCurso, SinConexion } from "../../componentes/SinConexion";
 import { clave } from "../../lib/cuadricula";
 import { entero, formatearFecha, formatearMonto, formatearReferencia } from "../../lib/formato";
 import { nuevaClave } from "../../lib/intento";
@@ -43,10 +44,10 @@ function Carga({ id }: { id: number }) {
 
   // La lista y la cuadrícula saldrían sin lo que se está guardando.
   if (alVender.estado === "pending") {
-    return <p role="status">Guardando la venta…</p>;
+    return <GuardadoEnCurso enPausa={alVender.enPausa}>Guardando la venta…</GuardadoEnCurso>;
   }
   if (alAnular.estado === "pending") {
-    return <p role="status">Anulando la venta…</p>;
+    return <GuardadoEnCurso enPausa={alAnular.enPausa}>Anulando la venta…</GuardadoEnCurso>;
   }
   if (evento.isPending || lugares.isPending || ventas.isPending) {
     return <p role="status">Cargando…</p>;
@@ -422,14 +423,20 @@ function Contenido(props: PropsContenido) {
               />
             )}
             {/* Sin esto, alguien podría registrar otra vez lo que sí se guardó. Junto al botón:
-                más abajo, en el teléfono no se ve. */}
-            {desactualizado && !sinRespuesta && (
+                más abajo, en el teléfono no se ve. Mientras se guarda no hace falta, y sin
+                conexión contradiría el aviso de que el envío saldrá solo. */}
+            {desactualizado && !sinRespuesta && !guardando && (
               <p className={estilos.error} role="alert">
                 {SIN_ACTUALIZAR[desactualizado]}
               </p>
             )}
+            {registrar.isPaused && <SinConexion />}
             <button className={estilos.principal} type="submit" disabled={previa !== null}>
-              {registrar.isPending ? "Guardando…" : "Registrar venta"}
+              {registrar.isPaused
+                ? ESPERANDO_CONEXION
+                : registrar.isPending
+                  ? "Guardando…"
+                  : "Registrar venta"}
             </button>
           </fieldset>
         </form>
@@ -451,6 +458,7 @@ function Contenido(props: PropsContenido) {
               venta={venta}
               registrada={venta.id === previa?.venta.id}
               bloqueado={guardando}
+              enPausa={anular.isPaused && anular.variables === venta.id}
               onAnular={() => confirmarAnulacion(venta)}
             />
           ))}
@@ -512,10 +520,12 @@ type PropsFila = {
   venta: Venta;
   registrada: boolean;
   bloqueado: boolean;
+  /** Su anulación espera a que vuelva la conexión. */
+  enPausa: boolean;
   onAnular: () => void;
 };
 
-function Fila({ venta, registrada, bloqueado, onAnular }: PropsFila) {
+function Fila({ venta, registrada, bloqueado, enPausa, onAnular }: PropsFila) {
   const [confirmando, setConfirmando] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
   const [devolverFoco, setDevolverFoco] = useState(false);
@@ -540,6 +550,7 @@ function Fila({ venta, registrada, bloqueado, onAnular }: PropsFila) {
         {referencia} · {formatearFecha(venta.creado_en)}
         {venta.telefono && ` · ${venta.telefono}`}
       </p>
+      {enPausa && <SinConexion />}
       {confirmando ? (
         <Confirmacion
           pregunta={`¿Anular la venta de ${venta.nombre}? Sus lugares quedarán libres.`}

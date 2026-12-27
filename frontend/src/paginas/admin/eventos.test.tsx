@@ -1345,3 +1345,181 @@ test("tras releer la lista no la pide otra vez: el aviso no cambia", async () =>
   expect(lecturasDeLista(peticiones)).toBe(2);
   expect(screen.getByRole("alert").textContent).toBe(BUSCA_EL_BORRADOR);
 });
+
+// --- Guardar sin conexión (issue #82) ---
+
+const EN_ESPERA = "No hay conexión. Enviaremos tus cambios cuando vuelva; no cierres la página.";
+const ESPERANDO = "Esperando conexión…";
+const sinRed = () => act(() => onlineManager.setOnline(false));
+const conRedDeNuevo = () => act(() => onlineManager.setOnline(true));
+const escrituras = (peticiones: { metodo: string }[]) =>
+  peticiones.filter((p) => p.metodo !== "GET").length;
+
+async function duplicarSinRed() {
+  const { peticiones } = paraDuplicar();
+  const consultas = abrir("/admin");
+  await listaCargada();
+  sinRed();
+  tocar("Duplicar Función privada");
+  const aviso = await screen.findByText(EN_ESPERA);
+  return { peticiones, consultas, aviso };
+}
+
+test("sin conexión, duplicar avisa en su tarjeta y se envía una sola vez al volver", async () => {
+  const { peticiones, aviso } = await duplicarSinRed();
+
+  expect(aviso.getAttribute("role")).toBe("alert");
+  await waitFor(() => expect(document.activeElement).toBe(aviso));
+  const enviar = boton(`${ESPERANDO} Función privada`);
+  expect(enviar.textContent).toBe(ESPERANDO);
+  expect(aviso.nextElementSibling).toBe(enviar);
+  expect(enviar.disabled).toBe(true);
+  expect(escrituras(peticiones)).toBe(0);
+  conRedDeNuevo();
+
+  await screen.findByText(AVISO_DUPLICADO);
+  expect(posts(peticiones)).toEqual([DUPLICAR]);
+});
+
+test("salir y volver con el duplicado en pausa sigue avisando", async () => {
+  const { peticiones } = await duplicarSinRed();
+
+  await salirYVolver();
+
+  expect(screen.getByRole("alert").textContent).toBe(EN_ESPERA);
+  expect(screen.queryByText("Duplicando tu evento…")).toBeNull();
+  expect(boton("Duplicar Uno").disabled).toBe(true);
+  expect(escrituras(peticiones)).toBe(0);
+  conRedDeNuevo();
+
+  await screen.findByText("Duplicamos Función privada.");
+  expect(screen.queryByText(EN_ESPERA)).toBeNull();
+  expect(posts(peticiones)).toEqual([DUPLICAR]);
+});
+
+test("el duplicado en pausa se avisa aunque la lista ya no esté en memoria", async () => {
+  const { consultas } = await duplicarSinRed();
+  fireEvent.click(screen.getByRole("link", { name: "Crear evento" }));
+  await screen.findByRole("heading", { name: "Crear evento" });
+  consultas.removeQueries({ queryKey: ["eventos"], exact: true });
+
+  irAlInicio();
+
+  expect((await screen.findByRole("alert")).textContent).toBe(EN_ESPERA);
+});
+
+async function crearSinRed() {
+  const { peticiones } = servidorFalso({
+    ...SESION,
+    ...COBRO,
+    [`GET ${LISTA}`]: { status: 200, cuerpo: [] },
+    [`POST ${LISTA}`]: { status: 201, cuerpo: evento() },
+    [`GET ${EVENTO}`]: { status: 200, cuerpo: evento() },
+  });
+  // Se llega desde la lista: sin conexión no cargaría al volver.
+  abrir("/admin");
+  await screen.findByText("Aún no tienes eventos.");
+  fireEvent.click(screen.getByRole("link", { name: "Crear evento" }));
+  await screen.findByLabelText("Nombre del evento");
+  poner("Nombre del evento", "Función privada");
+  sinRed();
+  tocar("Guardar");
+  const aviso = await screen.findByText(EN_ESPERA);
+  return { peticiones, aviso };
+}
+
+test("sin conexión, crear avisa junto al botón y se envía una sola vez al volver", async () => {
+  const { peticiones, aviso } = await crearSinRed();
+
+  expect(aviso.nextElementSibling).toBe(boton(ESPERANDO));
+  expect(screen.queryByText("Guardando…")).toBeNull();
+  expect(escrituras(peticiones)).toBe(0);
+  conRedDeNuevo();
+
+  await screen.findByRole("heading", { name: "Función privada" });
+  expect(escrituras(peticiones)).toBe(1);
+});
+
+test("volver a «Crear evento» con el envío en pausa sigue avisando", async () => {
+  const { peticiones } = await crearSinRed();
+  irAlInicio();
+  await screen.findByText("Aún no tienes eventos.");
+
+  fireEvent.click(screen.getByRole("link", { name: "Crear evento" }));
+
+  expect((await screen.findByRole("alert")).textContent).toBe(EN_ESPERA);
+  expect(screen.queryByText("Guardando tu evento…")).toBeNull();
+  conRedDeNuevo();
+
+  await screen.findByRole("heading", { name: "Función privada" });
+  expect(escrituras(peticiones)).toBe(1);
+});
+
+async function abrirDetalle() {
+  const { peticiones } = servidorFalso({
+    ...SESION,
+    ...COBRO,
+    [`GET ${LISTA}`]: { status: 200, cuerpo: [evento()] },
+    [`GET ${EVENTO}`]: { status: 200, cuerpo: evento() },
+    [`PATCH ${EVENTO}`]: { status: 200, cuerpo: evento({ nombre: "Nuevo" }) },
+    [`POST ${EVENTO}publicar/`]: {
+      status: 200,
+      cuerpo: evento({ estado: "publicado", apartados_abiertos: true }),
+    },
+  });
+  abrir("/admin");
+  fireEvent.click(await screen.findByRole("link", { name: "Función privada" }));
+  await screen.findByRole("heading", { name: "Función privada" });
+  return peticiones;
+}
+
+test("sin conexión, editar avisa junto a «Guardar» y se envía una sola vez al volver", async () => {
+  const peticiones = await abrirDetalle();
+  poner("Nombre del evento", "Nuevo");
+  sinRed();
+  tocar("Guardar");
+
+  const aviso = await screen.findByText(EN_ESPERA);
+  expect(aviso.nextElementSibling).toBe(boton(ESPERANDO));
+  expect(screen.getAllByText(EN_ESPERA)).toHaveLength(1);
+  expect(escrituras(peticiones)).toBe(0);
+  conRedDeNuevo();
+
+  await screen.findByText("Guardamos los cambios.");
+  expect(screen.queryByText(EN_ESPERA)).toBeNull();
+  expect(escrituras(peticiones)).toBe(1);
+});
+
+test("sin conexión, publicar avisa junto a los botones y se envía una sola vez al volver", async () => {
+  const peticiones = await abrirDetalle();
+  sinRed();
+  tocar("Publicar");
+
+  const aviso = await screen.findByText(EN_ESPERA);
+  expect(aviso.previousElementSibling?.contains(boton("Publicar"))).toBe(true);
+  expect(screen.getAllByText(EN_ESPERA)).toHaveLength(1);
+  expect(boton("Guardar").matches(":disabled")).toBe(true);
+  expect(escrituras(peticiones)).toBe(0);
+  conRedDeNuevo();
+
+  await screen.findByText("Publicaste el evento.");
+  expect(screen.queryByText(EN_ESPERA)).toBeNull();
+  expect(escrituras(peticiones)).toBe(1);
+});
+
+test("salir y volver al evento con un cambio en pausa sigue avisando", async () => {
+  const peticiones = await abrirDetalle();
+  sinRed();
+  tocar("Publicar");
+  await screen.findByText(EN_ESPERA);
+  irAlInicio();
+
+  fireEvent.click(await screen.findByRole("link", { name: "Función privada" }));
+
+  expect((await screen.findByRole("alert")).textContent).toBe(EN_ESPERA);
+  expect(screen.queryByText("Guardando los cambios del evento…")).toBeNull();
+  conRedDeNuevo();
+
+  await screen.findByRole("heading", { name: "Función privada" });
+  expect(escrituras(peticiones)).toBe(1);
+});

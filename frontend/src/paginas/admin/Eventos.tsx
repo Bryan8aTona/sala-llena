@@ -1,10 +1,11 @@
-import { useEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router";
 import type { ErrorApi } from "../../api/errores";
 import { claveDuplicar, type Evento, useDuplicarEvento, useEventos } from "../../api/eventos";
 import { esDudoso, useAviso, useGuardadoPrevio } from "../../api/guardado";
 import { type Motivo, useSinActualizar } from "../../api/lectura";
 import { EstadoEvento } from "../../componentes/EstadoEvento";
+import { ESPERANDO_CONEXION, GuardadoEnCurso, SinConexion } from "../../componentes/SinConexion";
+import { useFocoAlAparecer } from "../../lib/foco";
 import { formatearFecha, formatearMonto } from "../../lib/formato";
 import estilos from "./Eventos.module.css";
 
@@ -29,6 +30,10 @@ export function Eventos() {
         </p>
       )}
       {eventos.data?.length === 0 && <p>Aún no tienes eventos.</p>}
+      {/* Aquí y no en la lista: sin conexión, puede que la lista no cargue. */}
+      {previo.estado === "pending" && (
+        <GuardadoEnCurso enPausa={previo.enPausa}>Duplicando tu evento…</GuardadoEnCurso>
+      )}
       {eventos.data && eventos.data.length > 0 && (
         <Lista eventos={eventos.data} sinActualizar={sinActualizar} previo={previo} />
       )}
@@ -75,7 +80,6 @@ function Lista({ eventos, sinActualizar, previo }: PropsLista) {
   return (
     <>
       {/* Lo de una visita anterior deja de contar al duplicar otra vez. */}
-      {duplicar.isIdle && previo.estado === "pending" && <p role="status">Duplicando tu evento…</p>}
       {duplicar.isIdle && falloPrevio && (
         <Fallo mensaje={mensajeDeFalloPrevio(previo.error, sinActualizar)} />
       )}
@@ -83,7 +87,9 @@ function Lista({ eventos, sinActualizar, previo }: PropsLista) {
       <ul className={estilos.lista}>
         {eventos.map((evento) => {
           const esEste = duplicar.variables === evento.id;
-          const texto = esEste && duplicar.isPending ? "Duplicando…" : "Duplicar";
+          const enPausa = esEste && duplicar.isPaused;
+          const enCurso = esEste && duplicar.isPending ? "Duplicando…" : "Duplicar";
+          const texto = enPausa ? ESPERANDO_CONEXION : enCurso;
           return (
             <li className={estilos.tarjeta} key={evento.id}>
               <Link className={estilos.nombre} to={`/admin/eventos/${evento.id}`}>
@@ -107,6 +113,7 @@ function Lista({ eventos, sinActualizar, previo }: PropsLista) {
               {esEste && duplicar.error && (
                 <Fallo mensaje={mensajeDeFallo(duplicar.error, sinActualizar)} />
               )}
+              {enPausa && <SinConexion />}
               <button
                 className={estilos.boton}
                 type="button"
@@ -122,14 +129,6 @@ function Lista({ eventos, sinActualizar, previo }: PropsLista) {
       </ul>
     </>
   );
-}
-
-/** Un aviso toma el foco para quedar a la vista: la lista puede estar desplazada, o el borrador
- * que se releyó puede entrar arriba y sacar la tarjeta de la pantalla. */
-function useFocoAlAparecer<T extends HTMLElement>() {
-  const caja = useRef<T>(null);
-  useEffect(() => caja.current?.focus(), []);
-  return caja;
 }
 
 /** El duplicado que terminó después de salir de la lista. */
