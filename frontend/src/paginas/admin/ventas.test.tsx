@@ -837,3 +837,137 @@ test("si la lectura ya había fallado y se va la conexión, deja de pedir recarg
 
   expect(await texto(SIN_LISTA)).toBeDefined();
 });
+
+// Issue #82: un guardado en pausa por falta de red.
+const EN_ESPERA = "No hay conexión. Enviaremos tus cambios cuando vuelva; no cierres la página.";
+const ESPERANDO = "Esperando conexión…";
+const sinRed = () => act(() => onlineManager.setOnline(false));
+const conRedDeNuevo = () => act(() => onlineManager.setOnline(true));
+
+/** Entrada general con una venta llenada, sin conexión y ya enviada. */
+async function venderSinRed() {
+  const s = servidor("general");
+  abrir();
+  await cargada();
+  poner("Cantidad de lugares", "1");
+  poner("Nombre", "Luz");
+  sinRed();
+  registrar();
+  const aviso = await texto(EN_ESPERA);
+  return { s, aviso };
+}
+
+test("RN-26: sin conexión, vender avisa junto al botón y se envía una sola vez al volver", async () => {
+  const { s, aviso } = await venderSinRed();
+
+  expect(aviso.getAttribute("role")).toBe("alert");
+  // Con la pantalla desplazada quedaría fuera: toma el foco.
+  await waitFor(() => expect(document.activeElement).toBe(aviso));
+  expect(aviso.nextElementSibling).toBe(boton(ESPERANDO));
+  expect(boton(ESPERANDO).matches(":disabled")).toBe(true);
+  expect(screen.queryByText("Guardando…")).toBeNull();
+  expect(screen.queryByText(/Recarga/)).toBeNull();
+  expect(s.enviados()).toHaveLength(0);
+  const llegar = retener("POST", RUTA);
+  conRedDeNuevo();
+
+  expect(await screen.findByRole("button", { name: "Guardando…" })).toBeDefined();
+  expect(screen.queryByText(EN_ESPERA)).toBeNull();
+  llegar();
+  await texto("Registramos la venta de Luz: $150.00.");
+  expect(s.enviados()).toHaveLength(1);
+  expect(s.ventas).toHaveLength(1);
+});
+
+test("sin conexión, anular avisa en su venta y se envía una sola vez al volver", async () => {
+  const s = servidor("general");
+  s.vender({ clave: "x", tipo: "efectivo", nombre: "Sol", telefono: null, cantidad: 1 });
+  s.vender({ clave: "y", tipo: "efectivo", nombre: "Paz", telefono: null, cantidad: 1 });
+  abrir();
+  await cargada();
+  sinRed();
+  tocar(/^Anular la venta de Sol/);
+  tocar("Sí, anular");
+
+  const aviso = await texto(EN_ESPERA);
+  expect(aviso.closest("li")).toBe(boton(/^Anular la venta de Sol/).closest("li"));
+  expect(screen.getAllByText(EN_ESPERA)).toHaveLength(1);
+  expect(s.anulaciones()).toHaveLength(0);
+  conRedDeNuevo();
+
+  await texto("Anulaste la venta de Sol.");
+  expect(screen.queryByText(EN_ESPERA)).toBeNull();
+  expect(s.anulaciones()).toHaveLength(1);
+});
+
+test("salir y volver con la venta en pausa sigue avisando", async () => {
+  const { s } = await venderSinRed();
+
+  fireEvent.click(screen.getByRole("link", { name: "Volver al evento" }));
+  fireEvent.click(await screen.findByRole("link", { name: "Ventas manuales" }));
+
+  expect((await screen.findByRole("alert")).textContent).toBe(EN_ESPERA);
+  expect(screen.queryByText("Guardando la venta…")).toBeNull();
+  expect(s.enviados()).toHaveLength(0);
+  conRedDeNuevo();
+
+  await texto(/K7Q-4R1/);
+  expect(screen.queryByText(EN_ESPERA)).toBeNull();
+  expect(s.enviados()).toHaveLength(1);
+});
+
+test("salir y volver con la anulación en pausa sigue avisando", async () => {
+  const s = servidor("general");
+  s.vender({ clave: "x", tipo: "efectivo", nombre: "Sol", telefono: null, cantidad: 1 });
+  abrir();
+  await cargada();
+  sinRed();
+  tocar(/^Anular la venta de Sol/);
+  tocar("Sí, anular");
+  await texto(EN_ESPERA);
+
+  fireEvent.click(screen.getByRole("link", { name: "Volver al evento" }));
+  fireEvent.click(await screen.findByRole("link", { name: "Ventas manuales" }));
+
+  expect((await screen.findByRole("alert")).textContent).toBe(EN_ESPERA);
+  expect(screen.queryByText("Anulando la venta…")).toBeNull();
+  conRedDeNuevo();
+
+  await texto("Todavía no hay ventas.");
+  expect(s.anulaciones()).toHaveLength(1);
+});
+
+test("con la lista sin actualizar, vender sin conexión deja un solo aviso", async () => {
+  await venderSinPoderLeer(RUTA);
+  await texto(SIN_LISTA);
+  sinRed();
+  poner("Cantidad de lugares", "1");
+  poner("Nombre", "Sol");
+  registrar();
+
+  await texto(EN_ESPERA);
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  const llegar = retener("POST", RUTA);
+  conRedDeNuevo();
+
+  // Con la red de vuelta y el envío en camino, nada dice que no hay conexión.
+  await screen.findByRole("button", { name: "Guardando…" });
+  expect(screen.queryByText(/No hay conexión/)).toBeNull();
+  llegar();
+  await texto("Registramos la venta de Sol: $150.00.");
+  expect(await texto(SIN_LISTA)).toBeDefined();
+});
+
+test("con conexión, el aviso de lista sin actualizar sigue mientras se guarda", async () => {
+  await venderSinPoderLeer(RUTA);
+  await texto(SIN_LISTA);
+  const llegar = retener("POST", RUTA);
+  poner("Cantidad de lugares", "1");
+  poner("Nombre", "Sol");
+  registrar();
+
+  await screen.findByRole("button", { name: "Guardando…" });
+  expect(screen.getByRole("alert").textContent).toBe(SIN_LISTA);
+  llegar();
+  await texto("Registramos la venta de Sol: $150.00.");
+});

@@ -10,6 +10,7 @@ import {
   useLugares,
 } from "../../api/lugares";
 import { type CeldaVista, Cuadricula } from "../../componentes/Cuadricula";
+import { ESPERANDO_CONEXION, GuardadoEnCurso, SinConexion } from "../../componentes/SinConexion";
 import {
   aPedidos,
   type Celda,
@@ -38,7 +39,7 @@ function Carga({ id }: { id: number }) {
 
   // Un editor ahora saldría con lo anterior, y guardarlo revertiría el cambio.
   if (previo.estado === "pending") {
-    return <p role="status">Guardando los lugares…</p>;
+    return <GuardadoEnCurso enPausa={previo.enPausa}>Guardando los lugares…</GuardadoEnCurso>;
   }
   if (lugares.isPending) {
     return <p role="status">Cargando…</p>;
@@ -354,17 +355,20 @@ function Editor({ id, inicial, avisar }: PropsEditor) {
                 Guardamos los lugares.
               </p>
             )}
+            {guardar.isPaused && <SinConexion />}
             <button
               className={estilos.principal}
               type="button"
               onClick={enviar}
               disabled={guardar.isPending || sinAplicar || sinCuadricula}
             >
-              {guardar.isPending
-                ? "Guardando…"
-                : n > 0
-                  ? `Guardar y quitar ${cuantos(n)}`
-                  : "Guardar"}
+              {guardar.isPaused
+                ? ESPERANDO_CONEXION
+                : guardar.isPending
+                  ? "Guardando…"
+                  : n > 0
+                    ? `Guardar y quitar ${cuantos(n)}`
+                    : "Guardar"}
             </button>
           </>
         )}

@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
@@ -24,6 +24,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   ponerCookieCsrf(null);
   alExpirarSesion(null);
+  onlineManager.setOnline(true);
 });
 
 function abrir() {
@@ -722,3 +723,57 @@ async function entrar(usuario: string) {
   fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
   await screen.findByRole("button", { name: "Cerrar sesión" });
 }
+
+// Issue #82: un guardado en pausa por falta de red.
+const EN_ESPERA = "No hay conexión. Enviaremos tus cambios cuando vuelva; no cierres la página.";
+const ESPERANDO = "Esperando conexión…";
+const sinRed = () => act(() => onlineManager.setOnline(false));
+const conRedDeNuevo = () => act(() => onlineManager.setOnline(true));
+
+async function guardarSinRed() {
+  const { peticiones } = servidorFalso({
+    ...SESION,
+    [`GET ${RUTA}`]: SIN_DATOS,
+    [`PUT ${RUTA}`]: { status: 200, cuerpo: GUARDADOS },
+  });
+  abrir();
+  await screen.findByLabelText("Banco");
+  llenar({ banco: "BBVA", titular: "Ana López", numero: CLABE });
+  sinRed();
+  fireEvent.click(guardar());
+  const aviso = await screen.findByText(EN_ESPERA);
+  const envios = () => peticiones.filter((x) => x.metodo === "PUT").length;
+  return { envios, aviso };
+}
+
+test("sin conexión, avisa junto al botón y se envía una sola vez al volver", async () => {
+  const { envios, aviso } = await guardarSinRed();
+
+  expect(aviso.getAttribute("role")).toBe("alert");
+  await waitFor(() => expect(document.activeElement).toBe(aviso));
+  expect(aviso.nextElementSibling).toBe(screen.getByRole("button", { name: ESPERANDO }));
+  expect(screen.queryByText("Guardando…")).toBeNull();
+  expect(envios()).toBe(0);
+  conRedDeNuevo();
+
+  await screen.findByText("Guardamos tus datos de cobro.");
+  expect(screen.queryByText(EN_ESPERA)).toBeNull();
+  expect(envios()).toBe(1);
+});
+
+test("salir y volver con los datos en pausa sigue avisando", async () => {
+  const { envios } = await guardarSinRed();
+  fireEvent.click(screen.getByRole("link", { name: "Sala llena" }));
+  await screen.findByRole("heading", { name: "Tus eventos" });
+
+  fireEvent.click(screen.getByRole("link", { name: "Datos de cobro" }));
+
+  expect(await screen.findByText(EN_ESPERA)).toBeDefined();
+  expect(screen.queryByText("Guardando tus datos de cobro…")).toBeNull();
+  expect(envios()).toBe(0);
+  conRedDeNuevo();
+
+  await screen.findByLabelText("Banco");
+  expect(screen.queryByText(EN_ESPERA)).toBeNull();
+  expect(envios()).toBe(1);
+});

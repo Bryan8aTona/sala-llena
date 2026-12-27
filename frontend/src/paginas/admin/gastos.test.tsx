@@ -679,3 +679,136 @@ test("un evento que no existe", async () => {
 
   expect(await texto("No encontramos esta página")).toBeDefined();
 });
+
+// Issue #82: un guardado en pausa por falta de red.
+const EN_ESPERA = "No hay conexión. Enviaremos tus cambios cuando vuelva; no cierres la página.";
+const ESPERANDO = "Esperando conexión…";
+const sinRed = () => act(() => onlineManager.setOnline(false));
+const conRedDeNuevo = () => act(() => onlineManager.setOnline(true));
+
+async function agregarSinRed() {
+  const s = servidor();
+  abrir();
+  await cargada();
+  llenar("Renta", "5000");
+  sinRed();
+  agregar();
+  const aviso = await texto(EN_ESPERA);
+  return { s, aviso };
+}
+
+test("RN-7: sin conexión, agregar avisa junto al botón y se envía una sola vez al volver", async () => {
+  const { s, aviso } = await agregarSinRed();
+
+  expect(aviso.getAttribute("role")).toBe("alert");
+  await enfocado(() => aviso);
+  expect(aviso.nextElementSibling).toBe(boton(ESPERANDO));
+  expect(screen.queryByText("Guardando…")).toBeNull();
+  expect(screen.queryByText(/Recarga/)).toBeNull();
+  expect(s.escrituras()).toHaveLength(0);
+  const llegar = retener("POST", RUTA);
+  conRedDeNuevo();
+
+  expect(await screen.findByRole("button", { name: "Guardando…" })).toBeDefined();
+  expect(screen.queryByText(EN_ESPERA)).toBeNull();
+  llegar();
+  await texto("Agregamos Renta: $5,000.00.");
+  expect(s.escrituras()).toHaveLength(1);
+  expect(s.todos).toHaveLength(1);
+});
+
+test("sin conexión, editar avisa en su fila y se envía una sola vez al volver", async () => {
+  const { s } = await conRenta();
+  tocar(/^Editar el gasto Renta,/);
+  poner(fila("Renta"), "Monto", "5500");
+  sinRed();
+  tocar("Guardar");
+
+  const aviso = await texto(EN_ESPERA);
+  expect(aviso.closest("form")).toBe(screen.getByRole("form", { name: "Editar el gasto Renta" }));
+  expect(screen.getAllByText(EN_ESPERA)).toHaveLength(1);
+  expect(fila("Renta").getByRole("button", { name: ESPERANDO })).toBeDefined();
+  expect(s.escrituras()).toHaveLength(0);
+  conRedDeNuevo();
+
+  await texto("Guardamos Renta: $5,500.00.");
+  expect(screen.queryByText(EN_ESPERA)).toBeNull();
+  expect(s.escrituras()).toHaveLength(1);
+});
+
+test("sin conexión, anular avisa en su gasto y se envía una sola vez al volver", async () => {
+  const { s } = await conRenta();
+  sinRed();
+  tocar(/^Anular el gasto Renta,/);
+  tocar("Sí, anular");
+
+  const aviso = await texto(EN_ESPERA);
+  expect(aviso.closest("li")).toBe(boton(/^Anular el gasto Renta,/).closest("li"));
+  expect(screen.getAllByText(EN_ESPERA)).toHaveLength(1);
+  expect(s.escrituras()).toHaveLength(0);
+  conRedDeNuevo();
+
+  await texto("Anulaste el gasto Renta.");
+  expect(screen.queryByText(EN_ESPERA)).toBeNull();
+  expect(s.escrituras()).toHaveLength(1);
+});
+
+test("salir y volver con un gasto en pausa sigue avisando", async () => {
+  const { s } = await agregarSinRed();
+
+  fireEvent.click(screen.getByRole("link", { name: "Volver al evento" }));
+  fireEvent.click(await screen.findByRole("link", { name: "Gastos" }));
+
+  expect((await screen.findByRole("alert")).textContent).toBe(EN_ESPERA);
+  expect(screen.queryByText("Guardando tus cambios en los gastos…")).toBeNull();
+  expect(s.escrituras()).toHaveLength(0);
+  conRedDeNuevo();
+
+  await texto("Total de gastos: $5,000.00");
+  expect(screen.queryByText(EN_ESPERA)).toBeNull();
+  expect(s.escrituras()).toHaveLength(1);
+});
+
+test("con la lista sin actualizar, agregar sin conexión deja un solo aviso", async () => {
+  servidor();
+  const lectura = lecturaQueFalla();
+  abrir();
+  await cargada();
+  lectura.cortar();
+  llenar("Renta", "5000");
+  agregar();
+  await texto(/Recarga la página antes de agregar otro/);
+  sinRed();
+  llenar("Sonido", "800");
+  agregar();
+
+  await texto(EN_ESPERA);
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  const llegar = retener("POST", RUTA);
+  conRedDeNuevo();
+
+  await screen.findByRole("button", { name: "Guardando…" });
+  expect(screen.queryByText(/No hay conexión/)).toBeNull();
+  llegar();
+  await texto("Agregamos Sonido: $800.00.");
+  expect(await texto(/Recarga la página antes de agregar otro/)).toBeDefined();
+});
+
+test("con conexión, el aviso de lista sin actualizar sigue mientras se guarda", async () => {
+  servidor();
+  const lectura = lecturaQueFalla();
+  abrir();
+  await cargada();
+  lectura.cortar();
+  llenar("Renta", "5000");
+  agregar();
+  await texto(/Recarga la página antes de agregar otro/);
+  const llegar = retener("POST", RUTA);
+  llenar("Sonido", "800");
+  agregar();
+
+  await screen.findByRole("button", { name: "Guardando…" });
+  expect(screen.getByText(/Recarga la página antes de agregar otro/)).toBeDefined();
+  llegar();
+  await texto("Agregamos Sonido: $800.00.");
+});

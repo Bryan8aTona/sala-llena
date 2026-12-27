@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
@@ -72,6 +72,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   ponerCookieCsrf(null);
   alExpirarSesion(null);
+  onlineManager.setOnline(true);
 });
 
 function abrir(ruta = "/admin/eventos/7/lugares") {
@@ -545,4 +546,57 @@ test("un fallo que no llegó a verse porque la pantalla cargaba se avisa la sigu
   await volver();
 
   expect((await screen.findByRole("alert")).textContent).toBe(SIN_CONFIRMAR);
+});
+
+// Issue #82: un guardado en pausa por falta de red.
+const EN_ESPERA = "No hay conexión. Enviaremos tus cambios cuando vuelva; no cierres la página.";
+const ESPERANDO = "Esperando conexión…";
+const sinRed = () => act(() => onlineManager.setOnline(false));
+const conRedDeNuevo = () => act(() => onlineManager.setOnline(true));
+
+async function guardarSinRed() {
+  const { peticiones } = servidorFalso({
+    ...SESION,
+    ...EVENTO,
+    [`GET ${RUTA}`]: { status: 200, cuerpo: general(20) },
+    [`PUT ${RUTA}`]: guardar,
+  });
+  abrir("/admin/eventos/7");
+  fireEvent.click(await screen.findByRole("link", { name: "Configurar lugares" }));
+  await cargada();
+  poner("Cupo (lugares)", "30");
+  sinRed();
+  tocar("Guardar");
+  const aviso = await screen.findByText(EN_ESPERA);
+  return { peticiones, aviso };
+}
+
+test("sin conexión, avisa junto al botón y se envía una sola vez al volver", async () => {
+  const { peticiones, aviso } = await guardarSinRed();
+
+  expect(aviso.getAttribute("role")).toBe("alert");
+  await waitFor(() => expect(document.activeElement).toBe(aviso));
+  expect(aviso.nextElementSibling).toBe(boton(ESPERANDO));
+  expect(screen.queryByText("Guardando…")).toBeNull();
+  expect(cuerpos(peticiones)).toHaveLength(0);
+  conRedDeNuevo();
+
+  await screen.findByText("Guardamos los lugares.");
+  expect(screen.queryByText(EN_ESPERA)).toBeNull();
+  expect(cuerpos(peticiones)).toHaveLength(1);
+});
+
+test("salir y volver con los lugares en pausa sigue avisando", async () => {
+  const { peticiones } = await guardarSinRed();
+  fireEvent.click(screen.getByRole("link", { name: "Volver al evento" }));
+
+  fireEvent.click(await screen.findByRole("link", { name: "Configurar lugares" }));
+
+  expect((await screen.findByRole("alert")).textContent).toBe(EN_ESPERA);
+  expect(screen.queryByText("Guardando los lugares…")).toBeNull();
+  expect(cuerpos(peticiones)).toHaveLength(0);
+  conRedDeNuevo();
+
+  await cargada();
+  expect(cuerpos(peticiones)).toHaveLength(1);
 });

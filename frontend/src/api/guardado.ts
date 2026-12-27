@@ -161,6 +161,8 @@ export function useGuardadoPrevio<TDatos = unknown>(clave: QueryKey) {
   const error = estados.find((guardado) => guardado.status === "error")?.error;
   return {
     estado,
+    /** Sin conexión, todavía no sale: se enviará al volver. */
+    enPausa: estados.some((guardado) => guardado.isPaused),
     datos: datos as TDatos | undefined,
     /** El del fallo; no está si la sesión caducó, porque se borra con lo enviado. */
     error: (error ?? undefined) as ErrorApi | undefined,

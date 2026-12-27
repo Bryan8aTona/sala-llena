@@ -10,6 +10,7 @@ import {
 } from "../../api/eventos";
 import { useAviso, useGuardadoPrevio } from "../../api/guardado";
 import { EstadoEvento } from "../../componentes/EstadoEvento";
+import { GuardadoEnCurso, SinConexion } from "../../componentes/SinConexion";
 import estilos from "./EventoDetalle.module.css";
 import { FormularioEvento } from "./FormularioEvento";
 import { NoEncontrada } from "./MarcoAdmin";
@@ -29,7 +30,9 @@ function Carga({ id }: { id: number }) {
 
   // Un formulario ahora saldría con lo anterior, y guardarlo revertiría el cambio.
   if (previo.estado === "pending") {
-    return <p role="status">Guardando los cambios del evento…</p>;
+    return (
+      <GuardadoEnCurso enPausa={previo.enPausa}>Guardando los cambios del evento…</GuardadoEnCurso>
+    );
   }
   if (evento.isPending) {
     return <p role="status">Cargando…</p>;
@@ -127,6 +130,7 @@ function Contenido({ evento, avisar }: { evento: Evento; avisar?: () => void }) 
         {(evento.apartados_abiertos || evento.estado === "pausado") &&
           boton("cerrar", "Cerrar apartados")}
       </div>
+      {accion.isPaused && <SinConexion />}
       {hayFaltantes && (
         <div className={estilos.error} role="alert">
           <p>Para publicar te falta:</p>
@@ -165,6 +169,7 @@ function Contenido({ evento, avisar }: { evento: Evento; avisar?: () => void }) 
       <FormularioEvento
         evento={evento}
         guardando={editar.isPending}
+        enPausa={editar.isPaused}
         bloqueado={accion.isPending}
         error={editar.error}
         guardado={guardado}

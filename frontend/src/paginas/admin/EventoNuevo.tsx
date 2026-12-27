@@ -1,6 +1,7 @@
 import { Navigate, useNavigate } from "react-router";
 import { claveEventos, type Evento, useCrearEvento } from "../../api/eventos";
 import { useAviso, useGuardadoPrevio } from "../../api/guardado";
+import { GuardadoEnCurso } from "../../componentes/SinConexion";
 import { FormularioEvento } from "./FormularioEvento";
 import estilos from "./FormularioEvento.module.css";
 
@@ -20,7 +21,7 @@ export function EventoNuevo() {
       <h1>Crear evento</h1>
       {/* Un formulario ahora invitaría a crearlo dos veces. */}
       {previo.estado === "pending" ? (
-        <p role="status">Guardando tu evento…</p>
+        <GuardadoEnCurso enPausa={previo.enPausa}>Guardando tu evento…</GuardadoEnCurso>
       ) : (
         <>
           {falloPrevio && crear.isIdle && (
@@ -31,6 +32,7 @@ export function EventoNuevo() {
           )}
           <FormularioEvento
             guardando={crear.isPending}
+            enPausa={crear.isPaused}
             error={crear.error}
             guardado={false}
             onGuardar={(cuerpo) =>
