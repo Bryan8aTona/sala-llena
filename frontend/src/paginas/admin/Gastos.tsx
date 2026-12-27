@@ -111,6 +111,10 @@ function Contenido(props: PropsContenido) {
   const [porEnfocar, setPorEnfocar] = useState<string | null>(null);
   const [sinConfirmar, setSinConfirmar] = useState(useAviso(avisar));
   const guardando = agregar.isPending || editar.isPending || anular.isPending;
+  const enPausa = agregar.isPaused || editar.isPaused || anular.isPaused;
+  // En pausa ya se avisa que saldrá solo, y al volver la red la lista se relee después del envío:
+  // decir entonces que no hay conexión lo contradiría.
+  const callarAviso = enPausa || (guardando && desactualizada === "sin-conexion");
 
   // Después de pintar: mientras se guarda, el campo está bloqueado y no toma el foco.
   useEffect(() => {
@@ -263,9 +267,8 @@ function Contenido(props: PropsContenido) {
           {aviso}
         </p>
       )}
-      {/* Sin esto, alguien podría capturar otra vez lo que sí se guardó. Mientras se guarda no hace
-          falta, y sin conexión contradiría el aviso de que el envío saldrá solo. */}
-      {desactualizada && !guardando && (
+      {/* Sin esto, alguien podría capturar otra vez lo que sí se guardó. */}
+      {desactualizada && !callarAviso && (
         <p className={estilos.error} role="alert">
           {SIN_ACTUALIZAR[desactualizada]}
         </p>

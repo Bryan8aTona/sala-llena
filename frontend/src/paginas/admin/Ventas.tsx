@@ -152,6 +152,10 @@ function Contenido(props: PropsContenido) {
   const sinVerAnulacion = useAviso(avisarAnulacion);
   const [sinConfirmar, setSinConfirmar] = useState(sinVerVenta || sinVerAnulacion);
   const guardando = registrar.isPending || anular.isPending;
+  const enPausa = registrar.isPaused || anular.isPaused;
+  // En pausa ya se avisa que saldrá solo, y al volver la red la lista se relee después del envío:
+  // decir entonces que no hay conexión lo contradiría.
+  const callarAviso = enPausa || (guardando && desactualizado === "conexion");
   const numerada = lugares.modalidad === "numerada";
   // Sin respuesta, recargar perdería la clave que permite reintentar sin vender dos veces (RN-26).
   const sinRespuesta =
@@ -423,9 +427,8 @@ function Contenido(props: PropsContenido) {
               />
             )}
             {/* Sin esto, alguien podría registrar otra vez lo que sí se guardó. Junto al botón:
-                más abajo, en el teléfono no se ve. Mientras se guarda no hace falta, y sin
-                conexión contradiría el aviso de que el envío saldrá solo. */}
-            {desactualizado && !sinRespuesta && !guardando && (
+                más abajo, en el teléfono no se ve. */}
+            {desactualizado && !sinRespuesta && !callarAviso && (
               <p className={estilos.error} role="alert">
                 {SIN_ACTUALIZAR[desactualizado]}
               </p>

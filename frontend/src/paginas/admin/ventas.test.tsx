@@ -957,3 +957,17 @@ test("con la lista sin actualizar, vender sin conexión deja un solo aviso", asy
   await texto("Registramos la venta de Sol: $150.00.");
   expect(await texto(SIN_LISTA)).toBeDefined();
 });
+
+test("con conexión, el aviso de lista sin actualizar sigue mientras se guarda", async () => {
+  await venderSinPoderLeer(RUTA);
+  await texto(SIN_LISTA);
+  const llegar = retener("POST", RUTA);
+  poner("Cantidad de lugares", "1");
+  poner("Nombre", "Sol");
+  registrar();
+
+  await screen.findByRole("button", { name: "Guardando…" });
+  expect(screen.getByRole("alert").textContent).toBe(SIN_LISTA);
+  llegar();
+  await texto("Registramos la venta de Sol: $150.00.");
+});

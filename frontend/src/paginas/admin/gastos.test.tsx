@@ -793,3 +793,22 @@ test("con la lista sin actualizar, agregar sin conexión deja un solo aviso", as
   await texto("Agregamos Sonido: $800.00.");
   expect(await texto(/Recarga la página antes de agregar otro/)).toBeDefined();
 });
+
+test("con conexión, el aviso de lista sin actualizar sigue mientras se guarda", async () => {
+  servidor();
+  const lectura = lecturaQueFalla();
+  abrir();
+  await cargada();
+  lectura.cortar();
+  llenar("Renta", "5000");
+  agregar();
+  await texto(/Recarga la página antes de agregar otro/);
+  const llegar = retener("POST", RUTA);
+  llenar("Sonido", "800");
+  agregar();
+
+  await screen.findByRole("button", { name: "Guardando…" });
+  expect(screen.getByText(/Recarga la página antes de agregar otro/)).toBeDefined();
+  llegar();
+  await texto("Agregamos Sonido: $800.00.");
+});
