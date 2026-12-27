@@ -1,6 +1,8 @@
 .aviso {
   max-width: 32rem;
   margin: 0;
+  /* Al tomar el foco, deja lugar para ver el botón que queda debajo. */
+  scroll-margin-bottom: 5rem;
   padding: 0.5rem 0.75rem;
   border-radius: var(--radio);
   background: var(--color-error-fondo);
