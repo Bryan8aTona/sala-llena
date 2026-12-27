@@ -1,6 +1,6 @@
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, useNavigate } from "react-router";
+import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../../App";
 import { alExpirarSesion } from "../../api/cliente";
@@ -47,10 +47,12 @@ afterEach(() => {
   onlineManager.setOnline(true);
 });
 
-/** El botón «Atrás» del navegador. */
+/** El botón «Atrás» del navegador y el estado de la ruta actual. */
 let irAtras = () => {};
+let estadoDeRuta: unknown = null;
 function Historial() {
   const navegar = useNavigate();
+  estadoDeRuta = useLocation().state;
   irAtras = () => navegar(-1);
   return null;
 }
@@ -1278,6 +1280,8 @@ test("el aviso del duplicado no vuelve con «Atrás»", async () => {
   await listaCargada();
   tocar("Duplicar Función privada");
   await screen.findByText(AVISO_DUPLICADO);
+  // La pantalla consume el aviso al reemplazar la ruta en un efecto: salir antes regresa al evento.
+  await waitFor(() => expect(estadoDeRuta).toBeNull());
   irAlInicio();
   await listaCargada();
 
